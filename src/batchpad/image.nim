@@ -66,7 +66,7 @@ proc be32(v: uint32): string =
 proc chunk(kind, data: string): string =
   be32(uint32(data.len)) & kind & data & be32(crc32(kind & data))
 
-proc zlibStored(data: string): string =
+proc zlibStored*(data: string): string =
   ## A zlib stream of stored (uncompressed) blocks.
   result = "\x78\x01"
   var i = 0

@@ -716,6 +716,10 @@ Decided 2026-10-18; issues #41-#51, #53 and #54.
 - BMP export (`bmp`) and import (`fromimage`; text modes and sprites) (#72;
   done 2026-11-02). PNG import too, and tileset images into tiles (#76; done
   2026-11-02).
+- Aseprite `.aseprite`: write sprite projects (frames, overlay layer,
+  animations as tags) and CharPad maps (tilemap over a tileset of the chars),
+  to take C64 graphics to a PC tool (#91, #92; done 2026-11-30; see
+  aseprite.md). No reader (#93).
 - Skipped: Koala / Art Studio / Advanced Art Studio,
   VICE snapshots, Glaze's parallax build.
 

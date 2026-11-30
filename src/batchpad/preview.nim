@@ -15,7 +15,7 @@ func columnsFor(count, columns, default: int): int =
 
 # CharPad
 
-func colourOf(p: ctm.Project, ch: int, tile: int): Colours =
+func colourOf*(p: ctm.Project, ch: int, tile: int): Colours =
   ## The colour matrix colours the colouring method gives a char cell; `tile`
   ## is -1 when the cell isn't in a tile (the project's colours then stand in
   ## for a per tile colouring).
@@ -24,7 +24,7 @@ func colourOf(p: ctm.Project, ch: int, tile: int): Colours =
   of cmPerTile: (if tile in 0 ..< p.tiles.len: p.tiles[tile].colours else: p.colours)
   of cmPerChar: (if ch in 0 ..< p.chars.len: p.chars[ch].colours else: p.colours)
 
-proc drawChar(img: var Image, x0, y0: int, p: ctm.Project, ch: int, colours: Colours) =
+proc drawChar*(img: var Image, x0, y0: int, p: ctm.Project, ch: int, colours: Colours) =
   ## The 8 x 8 pixels of char `ch` in `colours`, at x0,y0. Nothing for a char
   ## that isn't in the set.
   let ecm = p.displayMode == dmEcmText
@@ -126,7 +126,7 @@ proc tileSheet*(p: ctm.Project, columns = 0): tuple[image: Image, count, columns
 
 # SpritePad
 
-proc drawSprite(img: var Image, x0, y0: int, p: SpriteProject, s: Sprite,
+proc drawSprite*(img: var Image, x0, y0: int, p: SpriteProject, s: Sprite,
                 transparent = false) =
   ## 24 x 21 pixels; the background is the project's. When `transparent`, the
   ## background pixels (bits 00) are left as they are.
@@ -190,7 +190,7 @@ proc drawSpriteOver(img: var Image, x0, y0: int, p: SpriteProject, n: int, trans
   if p.sprites[n].overlay and o in 0 ..< p.sprites.len:
     img.drawSprite(x0, y0, p, p.sprites[o], transparent = true)
 
-proc drawTile(img: var Image, x0, y0: int, p: SpriteProject, n: int, transparent: bool) =
+proc drawTile*(img: var Image, x0, y0: int, p: SpriteProject, n: int, transparent: bool) =
   for i, c in p.tiles[n].cells:
     if int(c) < p.sprites.len:
       img.drawSpriteOver(x0 + (i mod p.tileWidth) * 24, y0 + (i div p.tileWidth) * 21, p, int(c),

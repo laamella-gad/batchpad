@@ -2,20 +2,10 @@
 
 Format: `- #N [type, priority] Title` with optional indented details.
 Types: bug, feature, task. Priorities: high, normal, low.
-Move an issue between sections to change its status. Never reuse a number; next free number: **#94**.
+Move an issue between sections to change its status. Never reuse a number; next free number: **#95**.
 
 ## Open
 
-- #91 [feature, normal] Write sprite projects as Aseprite files
-  - Goal: get C64 sprites into a PC tool for porting a game (CharPad maps already go to Tiled, #74). Export only: sheets, PNGs and JSON for the PC build come from Aseprite's own CLI (`--sheet`, `--data`, `--split-layers`); no Aseprite reader (#93). Spec: aseprite `docs/ase-file-specs.md` (header `0xA5E0`, frames `0xF1FA`, chunks layer `0x2004`, cel `0x2005`, palette `0x2019` plus `0x0004` for old readers, tags `0x2018`).
-  - `convert x.spd x.aseprite` (also `.ase`, any sprite input: SPD, `.spr`, `.spm`, SEUCK `.A`/`.I`). New module `src/batchpad/aseprite.nim`. Indexed 8 bpp, palette the 16 C64 colours (`--palette` or `vice`) plus entry 16 as the transparent index, so black stays opaque. Cels type 2 with stored zlib (export `zlibStored` from `image.nim`).
-  - Canvas 24x21, one frame per sprite; with the tile system on, tileWidth*24 x tileHeight*21 and one frame per tile. Pixels as `preview.nim` draws them (multicolour pixels 2 wide); background colour transparent. Overlay sprites on a layer `overlay` above layer `sprites`. Expansion not drawn (warning).
-  - Animations as tags (ping-pong → direction 2), frame duration timer x 20 ms, else 100 ms.
-  - Tests `tests/tase.nim` parse the written bytes (sizes add up, palette, layers, unzlib cels against preview pixels, tags), `tests/tcli.nim`; files in `tests/files/aseprite/` with README; open in Aseprite. Docs: docs/cli.md, docs/import-export.md, README, CLAUDE.md.
-- #92 [feature, normal] Write CharPad projects as Aseprite files
-  - After #91 (same module and writer). `convert x.ctm x.aseprite`: a tileset (chunk `0x2023`, flags 2|4: tiles inside, tile 0 empty) of the chars as 8x8 tiles drawn with their colours like `png`, a tilemap layer `map` (cel type 3, 32-bit tiles, masks id `0x1fffffff`, x `0x20000000`, y `0x40000000`, d `0x80000000`) over the whole map, and an opaque layer `background` in bg0 under it.
-  - The map is expanded to chars when the tile system is on (CharPad tiles left out with a warning, or a second tileset of whole tiles: decide). A char that shows in several colours (per tile colouring, Petmate cell colours, ECM) becomes one tileset tile per char and colour combination. Tilemedo triggers left out with a warning.
-  - Tests and docs as #91; check in Aseprite that the tilemap shows the map and tileset edits apply.
 - #87 [task, normal] Check Tiled support against real Tiled files
   - Risky spots still needing Tiled checks: `class` vs `type` across versions and external `.tsj` tilesets in JSON maps.
   - Without Tiled: done 2026-11-02. The 87 example and test maps of the mapeditor/tiled repo went through `info`, `asm` and `convert` (results in docs/tiled.md). Fixed: object templates (`.tx`, `.tj`) are read, maps with object layers only give `asm`/`c` output. Left: the risky spots that need Tiled itself, below.
@@ -42,6 +32,21 @@ Move an issue between sections to change its status. Never reuse a number; next 
 
 ## Closed
 
+- #94 [task, normal] Open what `convert --to aseprite` writes in Aseprite
+  - #91 and #92 were checked with our own reader only. Open `tests/files/aseprite/*.aseprite` in Aseprite: frames, `overlay` layer, tags and durations, transparent background, the tilemap and tileset (edit a tile, see the map change), the palette with black opaque. Save from Aseprite and export a sheet with `aseprite -b`. Fix `aseprite.nim` and docs/aseprite.md.
+  - Done 2026-11-30 in Aseprite 1.3.18 (Steam), batch mode with `--sheet --data` and a Lua script: all three files load; sizes, layers, tags (ping-pong too), durations right; map sheet identical to `png map`, sprite sheet identical to `png sprites` but for the overlay in frame 2; indexed, transparent index 16, black opaque; a tileset edit changes all 28 cells using the tile. GUI not looked at.
+- #91 [feature, normal] Write sprite projects as Aseprite files
+  - Done 2026-11-30: `src/batchpad/aseprite.nim`, `convert --to aseprite` (also `.aseprite`/`.ase`) and `--to aseprite-tiles` (one frame per SpritePad tile, tile animations as tags), `--palette`. Animations sharing frames with other timers: the first animation's duration wins, with a warning. One frame animations give no tag (SpritePad's unused slots are 0-0; found opening the SPD5 game rips in Aseprite, where Armalyte had 16 tags on frame 0). Tests `tests/tase.nim` (own reader of the bytes), `tests/tcli.nim`, files `tests/files/aseprite/`; docs/aseprite.md. Checked in Aseprite: #94.
+  - Goal: get C64 sprites into a PC tool for porting a game (CharPad maps already go to Tiled, #74). Export only: sheets, PNGs and JSON for the PC build come from Aseprite's own CLI (`--sheet`, `--data`, `--split-layers`); no Aseprite reader (#93). Spec: aseprite `docs/ase-file-specs.md` (header `0xA5E0`, frames `0xF1FA`, chunks layer `0x2004`, cel `0x2005`, palette `0x2019` plus `0x0004` for old readers, tags `0x2018`).
+  - `convert x.spd x.aseprite` (also `.ase`, any sprite input: SPD, `.spr`, `.spm`, SEUCK `.A`/`.I`). New module `src/batchpad/aseprite.nim`. Indexed 8 bpp, palette the 16 C64 colours (`--palette` or `vice`) plus entry 16 as the transparent index, so black stays opaque. Cels type 2 with stored zlib (export `zlibStored` from `image.nim`).
+  - Canvas 24x21, one frame per sprite; with the tile system on, tileWidth*24 x tileHeight*21 and one frame per tile. Pixels as `preview.nim` draws them (multicolour pixels 2 wide); background colour transparent. Overlay sprites on a layer `overlay` above layer `sprites`. Expansion not drawn (warning).
+  - Animations as tags (ping-pong → direction 2), frame duration timer x 20 ms, else 100 ms.
+  - Tests `tests/tase.nim` parse the written bytes (sizes add up, palette, layers, unzlib cels against preview pixels, tags), `tests/tcli.nim`; files in `tests/files/aseprite/` with README; open in Aseprite. Docs: docs/cli.md, docs/import-export.md, README, CLAUDE.md.
+- #92 [feature, normal] Write CharPad projects as Aseprite files
+  - Done 2026-11-30: one tilemap layer `map`, no `background` layer (chars are drawn with their bg0 pixels, only cells past the tiles are empty). Map expanded to chars, CharPad tiles left out with a warning; extra tileset tiles for other looks, deduplicated. `.ctt` uses the TED palette. Every sample map renders like `png map`. Checked in Aseprite: #94.
+  - After #91 (same module and writer). `convert x.ctm x.aseprite`: a tileset (chunk `0x2023`, flags 2|4: tiles inside, tile 0 empty) of the chars as 8x8 tiles drawn with their colours like `png`, a tilemap layer `map` (cel type 3, 32-bit tiles, masks id `0x1fffffff`, x `0x20000000`, y `0x40000000`, d `0x80000000`) over the whole map, and an opaque layer `background` in bg0 under it.
+  - The map is expanded to chars when the tile system is on (CharPad tiles left out with a warning, or a second tileset of whole tiles: decide). A char that shows in several colours (per tile colouring, Petmate cell colours, ECM) becomes one tileset tile per char and colour combination. Tilemedo triggers left out with a warning.
+  - Tests and docs as #91; check in Aseprite that the tilemap shows the map and tileset edits apply.
 - #93 [feature, low] Read Aseprite files
   - Not needed (2026-11-30): the port only needs export from C64 formats (#91, #92); PC formats from `.aseprite` come from Aseprite itself (`aseprite -b x.aseprite --sheet x.png --data x.json`). Notes kept in case it comes back:
   - `parseAse` with `unzlib` (`inflate.nim`): cel types 0-3 (linked cels, tilemap masks from the cel), palettes `0x2019`/`0x0004`/`0x0011`; skip user data, slices, cel extra, colour profile; external tilesets refused. Frames flattened (visible layers, z-index, opacity) into `spritesFromPicture`, tags into animations; a tilemap layer with an 8x8 tileset into chars and a map. `fromimage` could take `.aseprite` as a picture (`--frame N`).

@@ -2,7 +2,7 @@
 
 import std/[bitops, json, options, os, streams, strutils, tables]
 import argparse
-import asmout, cout, ctm, ctt, image, petmate, picture, preview, rawbin, rawimport, seuck, spd, spm, stats, tiled, tiledbin, tmd
+import aseprite, asmout, cout, ctm, ctt, image, petmate, picture, preview, rawbin, rawimport, seuck, spd, spm, stats, tiled, tiledbin, tmd
 
 type
   CliError* = object of CatchableError
@@ -272,7 +272,7 @@ proc infoText(j: JsonNode): string =
   for key, value in j:
     result.add key & ": " & (if value.kind == JString: value.getStr else: $value) & "\n"
 
-proc convert(input: Input, path, to: string, leftOut: var seq[string]): seq[Output] =
+proc convert(input: Input, path, to: string, leftOut: var seq[string], paletteFile = ""): seq[Output] =
   var to = to
   if to == "":
     to = case path.splitFile.ext.toLowerAscii
@@ -287,7 +287,22 @@ proc convert(input: Input, path, to: string, leftOut: var seq[string]): seq[Outp
          of ".b": "seuck-b"
          of ".tmx": "tmx"
          of ".tmj", ".json": "tiled-json"
+         of ".aseprite", ".ase": "aseprite"
          else: fail("can't tell the output format from " & path & "; use --to")
+  if paletteFile != "" and to notin ["aseprite", "aseprite-tiles"]:
+    fail("--palette is for aseprite output")
+  if to in ["aseprite", "aseprite-tiles"]:
+    case input.kind
+    of kTiled: fail("a Tiled map is a PC format already; convert the CharPad project it comes from")
+    of kSpd:
+      let palette = if paletteFile == "": @vice else: @(readPalette(paletteFile))
+      return @[Output(path: path, data: input.spd.toAse(leftOut, to == "aseprite-tiles", palette))]
+    of kCtm:
+      if to == "aseprite-tiles": fail("aseprite-tiles is for SpritePad projects; a CharPad map becomes a tilemap with --to aseprite")
+      if input.ctm.ted and paletteFile != "":
+        fail("--palette holds 16 C64 colours; a CharPad C16 project uses the 128 TED colours")
+      let palette = if input.ctm.ted: tedPalette() elif paletteFile == "": @vice else: @(readPalette(paletteFile))
+      return @[Output(path: path, data: input.ctm.toAse(leftOut, palette))]
   if to in ["tmx", "tiled-json"]:
     case input.kind
     of kTiled:
@@ -552,8 +567,9 @@ let parser = newParser("batchpad"):
     arg("input")
   command("convert"):
     help("Writes the project in another project format")
-    option("--to", help = "ctm1 to ctm9, ctt8, ctt9, spd0 to spd5, spr, spr12, spm, tmd, petmate, tmx, tiled-json, seuck-a, seuck-b or seuck-b-sideways; default from the output's extension")
+    option("--to", help = "ctm1 to ctm9, ctt8, ctt9, spd0 to spd5, spr, spr12, spm, tmd, petmate, tmx, tiled-json, aseprite, aseprite-tiles, seuck-a, seuck-b or seuck-b-sideways; default from the output's extension")
     option("--base", help = "For a Tiled map: the CharPad project its chars and tiles come from")
+    option("--palette", help = "For aseprite: .pal file of the 16 C64 colours")
     common()
     arg("input")
     arg("output")
@@ -728,7 +744,7 @@ proc run*(args: seq[string], output: Stream = newFileStream(stdout),
         if base.kind != kCtm: fail("--base needs a CharPad project, " & o.base & " isn't one")
         inputPath = o.input
         input = Input(kind: kCtm, ctm: input.tiled.withMap(base.ctm, leftOut))
-      outputs.add input.convert(o.output, o.to, leftOut)
+      outputs.add input.convert(o.output, o.to, leftOut, o.palette)
       if o.strict and leftOut.len > 0:
         fail("--strict: " & o.output & " can't hold " & leftOut.join("; "))
       if not o.quiet:
@@ -861,7 +877,7 @@ proc run*(args: seq[string], output: Stream = newFileStream(stdout),
     errors.writeLine "batchpad: " & e.msg
     errors.flush
     return 2
-  except CliError, CtmError, SpdError, SeuckError, TiledError, BinError, AsmError, ImageError, PreviewError, PictureError, StatsError:
+  except CliError, CtmError, SpdError, SeuckError, TiledError, BinError, AsmError, ImageError, PreviewError, AseError, PictureError, StatsError:
     let e = getCurrentException()
     errors.writeLine "batchpad: " & (if inputPath != "": inputPath & ": " else: "") & e.msg
     errors.flush

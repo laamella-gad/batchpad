@@ -458,6 +458,34 @@ suite "command line":
     check batchpad("bmp", src, "chars", "--palette", tmp / "nope.pal")[0] == 1
     check batchpad("bmp", src, "chars", "--scale", "0")[0] == 2
 
+  test "convert to Aseprite":
+    let spd = files / "spd5" / "sprites.spd"
+    check batchpad("convert", spd, tmp / "s.aseprite")[0] == 0
+    check readFile(tmp / "s.aseprite") == readFile(files / "aseprite" / "sprites.aseprite")
+    check batchpad("convert", spd, tmp / "s.ase")[0] == 0
+    check readFile(tmp / "s.ase") == readFile(tmp / "s.aseprite")
+    check batchpad("convert", files / "spd5" / "tiles_anims.spd", tmp / "t.aseprite",
+                   "--to", "aseprite-tiles")[0] == 0
+    check readFile(tmp / "t.aseprite") == readFile(files / "aseprite" / "tiles.aseprite")
+    let ctm = files / "ctm9" / "mctext_pertile.ctm"
+    let (code, warn) = warnings("convert", ctm, tmp / "m.aseprite")
+    check code == 0 and "left out tiles (the map is expanded to chars)" in warn
+    check readFile(tmp / "m.aseprite") == readFile(files / "aseprite" / "map.aseprite")
+    check batchpad("convert", ctm, tmp / "m2.aseprite", "--strict")[0] == 1
+    # a palette of reds: entry 1 of the palette chunk is #010000
+    var pal = ""
+    for i in 0 .. 15: pal.add "#" & toHex(i, 2) & "0000\n"
+    writeFile(tmp / "red.pal", pal)
+    check batchpad("convert", spd, tmp / "r.aseprite", "--palette", tmp / "red.pal")[0] == 0
+    check "\x00\x00\x01\x00\x00\xff" in readFile(tmp / "r.aseprite")
+    check batchpad("convert", ctm, tmp / "x.ctm", "--palette", tmp / "red.pal")[0] == 1
+    check batchpad("convert", files / "ctt9" / "text-mc-tiles.ctt", tmp / "c.aseprite")[0] == 0
+    check batchpad("convert", files / "ctt9" / "text-mc-tiles.ctt", tmp / "c.aseprite",
+                   "--palette", tmp / "red.pal")[0] == 1
+    check batchpad("convert", ctm, tmp / "x.aseprite", "--to", "aseprite-tiles")[0] == 1
+    check batchpad("convert", spd, tmp / "x.aseprite", "--to", "aseprite-tiles")[0] == 1
+    check batchpad("convert", files / "tiled" / "csv.tmx", tmp / "x.aseprite")[0] == 1
+
   test "fromimage":
     let mc = files / "bmp" / "mc24.bmp"
     check batchpad("fromimage", mc, "-o", tmp / "pic.ctm", "--set", "mode=multicolour",
