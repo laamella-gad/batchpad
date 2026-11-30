@@ -2,9 +2,22 @@
 
 Format: `- #N [type, priority] Title` with optional indented details.
 Types: bug, feature, task. Priorities: high, normal, low.
-Move an issue between sections to change its status. Never reuse a number; next free number: **#91**.
+Move an issue between sections to change its status. Never reuse a number; next free number: **#94**.
 
 ## Open
+
+- #91 [feature, normal] Write sprite projects as Aseprite files
+  - Goal: get C64 sprites into a PC tool for porting a game (CharPad maps already go to Tiled, #74). Spec: aseprite `docs/ase-file-specs.md` (header `0xA5E0`, frames `0xF1FA`, chunks layer `0x2004`, cel `0x2005`, palette `0x2019` plus `0x0004` for old readers, tags `0x2018`).
+  - `convert x.spd x.aseprite` (also `.ase`, any sprite input: SPD, `.spr`, `.spm`, SEUCK `.A`/`.I`). New module `src/batchpad/aseprite.nim`. Indexed 8 bpp, palette the 16 C64 colours (`--palette` or `vice`) plus entry 16 as the transparent index, so black stays opaque. Cels type 2 with stored zlib (export `zlibStored` from `image.nim`).
+  - Canvas 24x21, one frame per sprite; with the tile system on, tileWidth*24 x tileHeight*21 and one frame per tile. Pixels as `preview.nim` draws them (multicolour pixels 2 wide); background colour transparent. Overlay sprites on a layer `overlay` above layer `sprites`. Expansion not drawn (warning).
+  - Animations as tags (ping-pong → direction 2), frame duration timer x 20 ms, else 100 ms.
+  - Tests `tests/tase.nim` parse the written bytes (sizes add up, palette, layers, unzlib cels against preview pixels, tags), `tests/tcli.nim`; files in `tests/files/aseprite/` with README; open in Aseprite. Docs: docs/cli.md, docs/import-export.md, README, CLAUDE.md.
+- #92 [feature, normal] Write CharPad projects as Aseprite files
+  - After #91 (same module and writer). `convert x.ctm x.aseprite`: a tileset (chunk `0x2023`, flags 2|4: tiles inside, tile 0 empty) of the chars as 8x8 tiles drawn with their colours like `png`, a tilemap layer `map` (cel type 3, 32-bit tiles, masks id `0x1fffffff`, x `0x20000000`, y `0x40000000`, d `0x80000000`) over the whole map, and an opaque layer `background` in bg0 under it.
+  - The map is expanded to chars when the tile system is on (CharPad tiles left out with a warning, or a second tileset of whole tiles: decide). A char that shows in several colours (per tile colouring, Petmate cell colours, ECM) becomes one tileset tile per char and colour combination. Tilemedo triggers left out with a warning.
+  - Tests and docs as #91; check in Aseprite that the tilemap shows the map and tileset edits apply.
+- #93 [feature, low] Read Aseprite files
+  - Only if round trips matter for the port. `parseAse` with `unzlib` (`inflate.nim`): cel types 0-3 (linked cels, tilemap masks from the cel), palettes `0x2019`/`0x0004`/`0x0011`; skip user data, slices, cel extra, colour profile; external tilesets refused. Frames flattened (visible layers, z-index, opacity) into `spritesFromPicture`, tags into animations; a tilemap layer with an 8x8 tileset into chars and a map. `fromimage` could take `.aseprite` as a picture (`--frame N`).
 
 - #87 [task, normal] Check Tiled support against real Tiled files
   - Risky spots still needing Tiled checks: `class` vs `type` across versions and external `.tsj` tilesets in JSON maps.
