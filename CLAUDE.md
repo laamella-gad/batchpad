@@ -21,6 +21,7 @@ $PST test pasthon/tests                # unit tests
 $PST fmt pasthon                       # format
 nimble build && pasthon/tests/compare.py   # every command on every test file, in both versions
 pasthon/tests/compare.py --mutations 4 --only asm tests/files/ctm9/*.ctm   # a part of that
+pasthon/tests/assemble.py      # asm output through 64tass, ACME, ca65, KickAssembler (KICKASS_JAR); C through oscar64
 ```
 
 `compare.py` lists the differences it accepts, with the reasons, in `accepted`. Issues with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
