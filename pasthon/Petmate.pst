@@ -1,0 +1,238 @@
+unit Petmate
+
+{ Petmate (`.petmate`) workspaces, read and written as CharPad projects. The layout is in
+  docs/import-export.md under "Petmate".
+
+  A workspace is JSON holding screens. A screen is a char map of 1 x 1 to 1024 x 1024 cells,
+  each a screen code and a colour, with a background and a border colour, and either the C64
+  ROM charset ("upper" or "lower") or a charset of its own. One screen becomes a hires text
+  project without tiles: the screen codes are the map, the colours `Project.cellColours`, and
+  each char takes the colour of the first cell using it (per char colouring), so formats
+  without cell colours get the closest thing. A ROM charset isn't in the file: the chars are
+  then 256 blank ones, and `Project.screen.romChars` says which ROM set it was. }
+
+uses Binio, Ctm, Encoding, Json, RawBin, Strings
+
+{ ------------------------------------------------------------------------ reading }
+
+function hasMember(j: JValue, key: String): Boolean
+    if j is JObject(members) then
+        return any(iter(members), m => m.key = key)
+    return false
+
+function number(j: JValue, key: String, first, last: Integer, what: String): Result[Integer, String]
+    if asInteger(field(j, key)) is Some(n) then
+        if n < first or n > last then
+            return Err("{what}: {key} {n} is not {first} to {last}")
+        return Ok(n)
+    return Err("{what} has no {key}")
+
+function array(j: JValue, key: String, what: String): Result[List[JValue], String]
+    if field(j, key) is JArray(found) then
+        return Ok(found)
+    return Err("{what} has no {key}")
+
+function screensOf(workspace: JValue): Result[List[JValue], String]
+    if not hasMember(workspace, "framebufs") or not hasMember(workspace, "version") then
+        return Err("not a Petmate workspace: no version and framebufs")
+    if asInteger(field(workspace, "version")) is Some(version) then
+        if version < 1 or version > 2 then
+            return Err("Petmate workspace version {version} is not supported (1 and 2 are)")
+        return array(workspace, "framebufs", what: "workspace")
+    return Err("workspace has no version")
+
+{ `p` with the charset `name` of the workspace's own. }
+function withFont(
+    p: Project,
+    workspace: JValue,
+    name: String,
+    what: String,
+): Result[Project, String]
+    let fonts := field(workspace, "customFonts")
+    if not hasMember(fonts, name) then
+        return Err("{what} uses charset '{name}', which the workspace doesn't hold")
+    let font := field(fonts, name)
+    p.screen.fontName := asString(field(font, "name")).getOr("")
+    let charset := "charset {name}"
+    if not (field(font, "font") is JObject(_)) then
+        return Err("{charset} has no font")
+    let bits := try array(field(font, "font"), "bits", what: charset)
+    let size := length(bits)
+    if size > 2048 then
+        return Err("{charset} has {size} bytes, more than 2048")
+    for i := 0 to size - 1 do
+        let b := asInteger(bits[i]).getOr(-1)
+        if b < 0 or b > 255 then
+            return Err("{charset}: byte {i} is not 0 to 255")
+        p.chars[i div 8].data[i mod 8] := Byte(b)
+    return Ok(p)
+
+{ Reads screen `screen` (from 0) of a Petmate workspace. }
+export function parsePetmate(data: List[Byte], screen: Integer): Result[Project, String]
+    let parsed := parse(fromBytes(data))
+    if parsed is Err(message) then
+        return Err("not a Petmate workspace: {message}")
+    let workspace := parsed.get()
+    let screens := try screensOf(workspace)
+    let count := length(screens)
+    if screen < 0 or screen >= count then
+        return Err("the workspace has {count} screen(s); there is no screen {screen}")
+    let j := screens[screen]
+    let what := "screen {screen}"
+    { Chars no cell uses get Petmate's default colour, light blue. }
+    var unused := CharDef()
+    unused.colours[0] := 14
+    var p := Project(
+        colouring: ColouringMethod.PerChar,
+        mapWidth: try number(j, "width", first: 1, last: 1024, what: what),
+        mapHeight: try number(j, "height", first: 1, last: 1024, what: what),
+        chars: for i := 0 to 255 do unused,
+    )
+    p.chipColours[0] := Byte(try number(j, "backgroundColor", first: 0, last: 15, what: what))
+    p.screen.screens := count
+    p.screen.border := Byte(try number(j, "borderColor", first: 0, last: 15, what: what))
+    p.screen.name := asString(field(j, "name")).getOr("")
+    let charset := asString(field(j, "charset")).getOr("upper")
+    if charset = "upper" or charset = "lower" then
+        p.screen.romChars := charset
+    else
+        p := try withFont(p, workspace, charset, what: what)
+    let rows := try array(j, "framebuf", what: what)
+    if length(rows) <> p.mapHeight then
+        return Err("{what} has {length(rows)} rows, not {p.mapHeight}")
+    var coloured := for i := 0 to 255 do false
+    for y := 0 to p.mapHeight - 1 do
+        let row := items(rows[y])
+        if length(row) <> p.mapWidth then
+            return Err("{what}: row {y} doesn't have {p.mapWidth} cells")
+        for x := 0 to p.mapWidth - 1 do
+            let place := "{what}, cell {x},{y}"
+            let code := try number(row[x], "code", first: 0, last: 255, what: place)
+            let colour := Byte(try number(row[x], "color", first: 0, last: 15, what: place))
+            add(var p.map, UInt16(code))
+            add(var p.cellColours, colour)
+            if not coloured[code] then
+                coloured[code] := true
+                p.chars[code].colours[0] := colour
+    return Ok(p)
+
+{ ------------------------------------------------------------------------ writing }
+
+function member(key: String, value: JValue): Member
+    return Member(key: key, value: value)
+
+{ The lines for what Petmate has no room for, whatever the cells are. }
+procedure leaveOutExtras(p: Project, var leftOut: List[String])
+    if p.displayMode = DisplayMode.MulticolourText then
+        add(var leftOut, "multicolour (written as hires)")
+    if p.displayMode = DisplayMode.EcmText then
+        add(var leftOut, "extended colour mode (written as hires)")
+    if length(p.chars) > 256 then
+        add(var leftOut, "{counted(length(p.chars) - 256, "chars")} past 256")
+    let materials := length(for c in p.chars do if c.material <> 0 then 1 else continue)
+    if materials > 0 then
+        add(var leftOut, "materials of {counted(materials, "chars")}")
+    if p.keyMap <> 0 then
+        add(var leftOut, "key map {p.keyMap}")
+    if hasBit(p.flexiGrid.settings, 7) then
+        add(var leftOut, "the flexi-grid")
+    if length(p.triggers) > 0 then
+        add(var leftOut, "the trigger map")
+    let colours := length(p.cellColours)
+    if colours > 0 and colours <> length(p.map) then
+        add(var leftOut, "the cell colours ({colours}, the map has {length(p.map)} cells)")
+
+{ The colour of map cell `i`, which shows the char `shape`. }
+function cellColour(p: Project, i: Integer, shape: Integer): Byte
+    if length(p.cellColours) = length(p.map) then
+        return p.cellColours[i]
+    if p.colouring <> ColouringMethod.PerChar then
+        return p.colours[0]
+    return if shape < length(p.chars) then p.chars[shape].colours[0] else 0
+
+{ The chars of `p` as a charset of the workspace. }
+function fontJson(p: Project): JValue
+    var bits: List[JValue] := []
+    for i := 0 to 255 do
+        let c := if i < length(p.chars) then p.chars[i] else CharDef()
+        for b in c.data do
+            add(var bits, number(Integer(b)))
+    let order := for i := 0 to 255 do number(i)
+    let name := if p.screen.fontName <> "" then p.screen.fontName else "charset"
+    let font := JObject([member("bits", JArray(bits)), member("charOrder", JArray(order))])
+    return JObject([member("name", JString(name)), member("font", font)])
+
+{ Formats `p` as a Petmate workspace with one screen. What Petmate can't hold is left out,
+  with a line in `leftOut` for each: multicolour and ECM (written as hires; ECM cells keep
+  their char number, without the background bits), chars past 256 (cells using them become
+  0), materials, the key map and the flexi-grid. Tiles are expanded into a char map. Cell
+  colours come from `cellColours`, else from the colouring. An `Err` for bitmap modes, TED
+  colours, maps larger than 1024 x 1024 or empty, and projects that don't hold together. }
+export function toPetmate(p: Project, var leftOut: List[String]): Result[List[Byte], String]
+    if p.ted then
+        return Err("the project has TED colours (CharPad C16); convert them with toC64 first")
+    if isBitmap(p) then
+        return Err("Petmate has no bitmap modes")
+    if length(p.chars) = 0 then
+        return Err("no chars")
+    if p.tileSystem then
+        if length(p.cellColours) > 0 then
+            add(var leftOut, "the cell colours (they don't fit a tile map)")
+        p.cellColours := []
+        p := try withoutTiles(p)
+    let size := "{p.mapWidth} x {p.mapHeight}"
+    if min(p.mapWidth, p.mapHeight) < 1 or max(p.mapWidth, p.mapHeight) > 1024 then
+        return Err("the map is {size}; Petmate screens are 1 x 1 to 1024 x 1024")
+    if length(p.map) <> p.mapWidth * p.mapHeight then
+        return Err("map has {length(p.map)} cells, not {size}")
+    leaveOutExtras(p, var leftOut)
+    let isEcm := p.displayMode = DisplayMode.EcmText
+    var lost := 0
+    var rows: List[JValue] := []
+    for y := 0 to p.mapHeight - 1 do
+        var row: List[JValue] := []
+        for x := 0 to p.mapWidth - 1 do
+            let i := y * p.mapWidth + x
+            var code := Integer(p.map[i])
+            if isEcm then
+                code := code and 63
+            let colour := Integer(cellColour(p, i, shape: code) and $0F)
+            if code > 255 then
+                inc(var lost)
+                code := 0
+            add(var row, JObject([member("code", number(code)), member("color", number(colour))]))
+        add(var rows, JArray(row))
+    if lost > 0 then
+        let cells := counted(lost, "map cells")
+        add(var leftOut, "{cells} using chars past 256 (now char 0)")
+    let isRom := p.screen.romChars = "upper" or p.screen.romChars = "lower"
+    var screen := [
+        member("width", number(p.mapWidth)),
+        member("height", number(p.mapHeight)),
+        member("backgroundColor", number(Integer(p.chipColours[0] and $0F))),
+        member("borderColor", number(Integer(p.screen.border and $0F))),
+        member("charset", JString(if isRom then p.screen.romChars else "custom_1")),
+    ]
+    if p.screen.name <> "" then
+        add(var screen, member("name", JString(p.screen.name)))
+    add(var screen, member("framebuf", JArray(rows)))
+    let fonts: List[Member] := if isRom then [] else [member("custom_1", fontJson(p))]
+    let workspace := JObject(
+        [
+            member("version", number(2)),
+            member("screens", JArray([number(0)])),
+            member("framebufs", JArray([JObject(screen)])),
+            member("customFonts", JObject(fonts)),
+        ],
+    )
+    return Ok(bytes(toString(workspace)))
+
+{ Looks like a Petmate workspace: a JSON object with framebufs. }
+export function isPetmate(data: List[Byte]): Boolean
+    var start := 0
+    while start < length(data) and (data[start] = 32 or (data[start] >= 9 and data[start] <= 13)) do
+        inc(var start)
+    if start = length(data) or data[start] <> $7B then
+        return false
+    let text := fromBytes(data)
+    return isSome(find(text, sub: "\"framebufs\"")) and isSome(find(text, sub: "\"version\""))

@@ -1,0 +1,272 @@
+unit Ctt
+
+{ CharPad C16 project files (`.ctt`, V8 and V9) as CharPad projects with TED colours
+  (`Project.ted`). Layouts are described in docs/charpad.md. }
+
+uses Binio, Ctm, Palettes, RawBin, Strings
+
+{ ------------------------------------------------------------------------ reading }
+
+export function isCtt(data: List[Byte]): Boolean
+    return length(data) >= 3 and data[0] = $43 and data[1] = $54 and data[2] = $54
+
+{ One colour in the text modes; in the bitmap modes two, the first one going into
+  `colours[2]`, as CharPad C64 Pro's converter does. Both 7 bit. }
+function readColours(var r: FileReader, bitmap: Boolean): Result[Colours, String]
+    var c: Colours := filled(0)
+    if bitmap then
+        c[2] := try readU8(var r) and $7F
+        c[1] := try readU8(var r) and $7F
+    else
+        c[0] := try readU8(var r) and $7F
+    return Ok(c)
+
+{ Parses a whole .ctt file (V8 or V9). The colours stay TED colours (`ted` is set). }
+export function parseCtt(data: List[Byte]): Result[Project, String]
+    var r := FileReader(data: data)
+    if length(data) < 4 or not isCtt(data) then
+        return Err(located(r, "not a CharPad C16 project (no CTT signature)"))
+    r.pos := 3
+    let version := Integer(try readU8(var r))
+    if version <> 8 and version <> 9 then
+        return Err(located(r, "CTT version {version} is not supported"))
+    var p := Project(version: version, ted: true)
+    let mode := Integer(try readU8(var r))
+    if mode > Integer(DisplayMode.MulticolourBitmap) then
+        return Err(located(r, "unknown display mode {mode}"))
+    p.displayMode := DisplayMode(mode)
+    let bitmap := isBitmap(p)
+    let colouring := Integer(try readU8(var r))
+    if colouring > Integer(ColouringMethod.PerChar) then
+        return Err(located(r, "unknown colouring method {colouring}"))
+    p.colouring := ColouringMethod(colouring)
+    let flags := try readU8(var r)
+    p.tileSystem := hasBit(flags, 0)
+    if version = 9 then
+        p.keyMap := flags shr 4
+        p.flexiGrid.width := try readU16(var r)
+        p.flexiGrid.height := try readU16(var r)
+        p.flexiGrid.settings := try readU8(var r)
+    for i := 0 to 3 do
+        p.chipColours[i] := try readU8(var r) and $7F
+    { The project colours are two bytes in every mode. Text modes use the first; the second
+      is kept in `colours[1]` so that a file is written back as read. }
+    p.colours := try readColours(var r, bitmap)
+    if not bitmap then
+        p.colours[1] := try readU8(var r) and $7F
+    p.chars := try readChars(var r)
+    _ := try readMarker(var r, "char materials")
+    for i := 0 to length(p.chars) - 1 do
+        p.chars[i].material := try readU8(var r) and $0F
+    if p.colouring = ColouringMethod.PerChar then
+        _ := try readMarker(var r, "char colours")
+        for i := 0 to length(p.chars) - 1 do
+            p.chars[i].colours := try readColours(var r, bitmap)
+    if p.tileSystem then
+        p := try readTiles(var r, p)
+        if p.colouring = ColouringMethod.PerTile then
+            _ := try readMarker(var r, "tile colours")
+            for i := 0 to length(p.tiles) - 1 do
+                p.tiles[i].colours := try readColours(var r, bitmap)
+        p := try readTagsAndNames(var r, p)
+    p := try readMap(var r, p)
+    if r.pos <> length(r.data) then
+        return Err(located(r, "{length(r.data) - r.pos} bytes after the map"))
+    return Ok(p)
+
+{ ------------------------------------------------------------------------ writing }
+
+procedure writeColours(var w: FileWriter, c: Colours, bitmap: Boolean)
+    if bitmap then
+        writeU8(var w, c[2] and $7F)
+        writeU8(var w, c[1] and $7F)
+    else
+        writeU8(var w, c[0] and $7F)
+
+{ Why `p` can't be written as a .ctt file. }
+function problem(p: Project, version: Integer): Option[String]
+    let tileCount := length(p.tiles)
+    if version <> 8 and version <> 9 then
+        return Some("writing CTT version {version} is not supported")
+    if not p.ted then
+        return Some("the project has C64 colours; convert them with toTed first")
+    if length(p.chars) = 0 then
+        return Some("no chars")
+    if length(p.chars) > 65536 then
+        return Some("more than 65536 chars")
+    if p.tileSystem then
+        if tileCount = 0 then
+            return Some("the tile system is on, but there are no tiles")
+        if tileCount > 65536 then
+            return Some("more than 65536 tiles")
+        if badTileSize(p) is Some(message) then
+            return Some(message)
+    return badMapSize(p)
+
+{ What is wrong with the tiles for a format that keeps their size in two bytes. }
+export function badTileSize(p: Project): Option[String]
+    let size := "{p.tileWidth} x {p.tileHeight}"
+    if p.tileWidth < 1 or p.tileWidth > 255 or p.tileHeight < 1 or p.tileHeight > 255 then
+        return Some("tile size {size} is not 1 x 1 to 255 x 255")
+    let cellCount := p.tileWidth * p.tileHeight
+    for i := 0 to length(p.tiles) - 1 do
+        let n := length(p.tiles[i].cells)
+        if n <> cellCount then
+            return Some("tile {i} has {n} cells, not {cellCount}")
+    return None
+
+{ What is wrong with the map for a format that keeps its size in two words. }
+export function badMapSize(p: Project): Option[String]
+    let fits := min(p.mapWidth, p.mapHeight) >= 0 and max(p.mapWidth, p.mapHeight) <= 65535
+    if not fits or length(p.map) <> p.mapWidth * p.mapHeight then
+        return Some("map has {length(p.map)} cells, not {p.mapWidth} x {p.mapHeight}")
+    return None
+
+{ Formats a TED project (`p.ted`) as a .ctt file of version 8 or 9. Leaves out what the
+  version can't hold, with a line in `leftOut` for each: the key map and the flexi-grid in
+  V8, key maps above 10 in V9. An `Err` for other versions, for a project with C64 colours
+  (use `toTed` first) and for one that doesn't hold together. }
+export function toCtt(
+    p: Project,
+    version: Integer,
+    var leftOut: List[String],
+): Result[List[Byte], String]
+    if problem(p, version) is Some(message) then
+        return Err(message)
+    let bitmap := isBitmap(p)
+    if length(p.triggers) > 0 then
+        add(var leftOut, "the trigger map (no CTT has one)")
+    leaveOutScreen(p, var leftOut)
+    if p.keyMap > 10 then
+        add(var leftOut, "key map {p.keyMap} (CharPad C16 has 0-10)")
+        p.keyMap := 0
+    if version = 8 then
+        if p.keyMap <> 0 then
+            add(var leftOut, "key map {p.keyMap} (V8 has none)")
+        if hasBit(p.flexiGrid.settings, 7) then
+            add(var leftOut, "the flexi-grid (V8 has none)")
+    var w := FileWriter(data: [$43, $54, $54, Byte(version)])
+    writeU8(var w, Byte(Integer(p.displayMode)))
+    writeU8(var w, Byte(Integer(p.colouring)))
+    let flags: Byte := if p.tileSystem then 1 else 0
+    if version = 9 then
+        writeU8(var w, (p.keyMap shl 4) or flags)
+        writeU16(var w, Integer(p.flexiGrid.width))
+        writeU16(var w, Integer(p.flexiGrid.height))
+        writeU8(var w, p.flexiGrid.settings)
+    else
+        writeU8(var w, flags)
+    for c in p.chipColours do
+        writeU8(var w, c and $7F)
+    writeColours(var w, p.colours, bitmap)
+    if not bitmap then
+        writeU8(var w, p.colours[1] and $7F)
+    writeChars(var w, p)
+    writeMarker(var w)
+    for c in p.chars do
+        writeU8(var w, c.material and $0F)
+    if p.colouring = ColouringMethod.PerChar then
+        writeMarker(var w)
+        for c in p.chars do
+            writeColours(var w, c.colours, bitmap)
+    if p.tileSystem then
+        writeTiles(var w, p)
+        if p.colouring = ColouringMethod.PerTile then
+            writeMarker(var w)
+            for t in p.tiles do
+                writeColours(var w, t.colours, bitmap)
+        var cut := 0
+        for i := 0 to length(p.tiles) - 1 do
+            let name := cutName(p.tiles[i].name)
+            if length(name) < length(p.tiles[i].name) then
+                inc(var cut)
+                p.tiles[i].name := name
+        if cut > 0 then
+            let names := counted(cut, "tile names")
+            add(var leftOut, "the end of {names} (past 32 chars or a 0 byte)")
+        writeTagsAndNames(var w, p)
+    writeMap(var w, p)
+    return Ok(w.data)
+
+{ ------------------------------------------------------------------------ colours }
+
+{ `p` with every colour mapped to the other palette. In multicolour text the top bit of a
+  cell colour (the multicolour flag) is kept and the colour under it, 0-7, is the same
+  number on both machines: only the TED luma has to be picked. }
+function withOtherColours(p: Project, toTed: Boolean): Project
+    let bitmap := isBitmap(p)
+    let plain := (for c := 0 to 255 do if toTed then nearestTed(Byte(c)) else nearestC64(Byte(c)))
+    var cell := plain
+    if p.displayMode = DisplayMode.MulticolourText then
+        for i := 0 to 255 do
+            let low := Byte(i and 7)
+            cell[i] := (if toTed then nearestLuma(low) else low) or Byte(i and 8)
+    for i := 0 to 3 do
+        p.chipColours[i] := plain[Integer(p.chipColours[i])]
+    p.colours := mappedColours(p.colours, bitmap, plain: plain, cell: cell)
+    for i := 0 to length(p.chars) - 1 do
+        p.chars[i].colours := mappedColours(p.chars[i].colours, bitmap, plain: plain, cell: cell)
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].colours := mappedColours(p.tiles[i].colours, bitmap, plain: plain, cell: cell)
+    p.ted := toTed
+    return p
+
+function mappedColours(
+    c: Colours,
+    bitmap: Boolean,
+    plain: List[Byte],
+    cell: List[Byte],
+): Colours
+    if bitmap then
+        c[1] := plain[Integer(c[1])]
+        c[2] := plain[Integer(c[2])]
+    else
+        c[0] := cell[Integer(c[0])]
+    return c
+
+{ `p` with the colour RAM colour `c` everywhere. }
+function withCellColour(p: Project, c: Byte): Project
+    p.colours[0] := c
+    for i := 0 to length(p.chars) - 1 do
+        p.chars[i].colours[0] := c
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].colours[0] := c
+    return p
+
+{ `p` with its C64 colours turned into the nearest TED colours (CharPad C16's own palette
+  against VICE's C64 palette). A project that already has TED colours stays as it is.
+  Bitmap modes have no colour RAM colour on the C16; in multicolour bitmap the pen 11
+  colour becomes TED colour 1, which all cells share, and a line goes to `leftOut` when
+  cells differ in it. }
+export function toTed(p: Project, var leftOut: List[String]): Project
+    if p.ted then
+        return p
+    var q := withOtherColours(p, toTed: true)
+    if p.displayMode = DisplayMode.MulticolourBitmap then
+        let shared := p.colours[0]
+        let only := "(CharPad C16 has one shared colour)"
+        case p.colouring of
+            PerProject:
+                q.chipColours[1] := nearestTed(shared)
+            PerTile:
+                if any(iter(p.tiles), t => t.colours[0] <> shared) then
+                    add(var leftOut, "the colour RAM colours of tiles {only}")
+            PerChar:
+                if any(iter(p.chars), c => c.colours[0] <> shared) then
+                    add(var leftOut, "the colour RAM colours of chars {only}")
+    return if isBitmap(p) then withCellColour(q, 0) else q
+
+{ `p` with its TED colours turned into the nearest C64 colours, as CharPad C64 Pro does
+  when it opens a .ctt. A project that already has C64 colours stays as it is. In
+  multicolour bitmap the TED colour 1 becomes the colour RAM colour (pen 11) of the
+  project, of every char and of every tile; with per-project colouring the chip colour 1 is
+  then 0. }
+export function toC64(p: Project): Project
+    if not p.ted then
+        return p
+    p := withOtherColours(p, toTed: false)
+    if p.displayMode = DisplayMode.MulticolourBitmap then
+        p := withCellColour(p, p.chipColours[1])
+        if p.colouring = ColouringMethod.PerProject then
+            p.chipColours[1] := 0
+    return p

@@ -2,7 +2,7 @@
 
 Format: `- #N [type, priority] Title` with optional indented details.
 Types: bug, feature, task. Priorities: high, normal, low.
-Move an issue between sections to change its status. Never reuse a number; next free number: **#91**.
+Move an issue between sections to change its status. Never reuse a number; next free number: **#92**.
 
 ## Open
 
@@ -28,6 +28,10 @@ Move an issue between sections to change its status. Never reuse a number; next 
   - No SEUCK or SpritePad program was used to check any mapping.
 
 ## In progress
+
+- #91 [task, normal] Rewrite batchpad in Turbo Pasthon
+  - `pasthon/` has all commands and formats, next to the Nim version; `pasthon/tests/compare.py` runs both on the same files. Left: Windows and macOS builds, which Pasthon doesn't do yet (Windows is #34 in its `docs/issues.md`). Until then the Nim version is the one released; after that the Nim code can go.
+  - Found in the Nim version, not fixed there: `readCellAttributes` in `ctm.nim` checks char numbers against the list it is adding copies to, so a damaged project coloured per tile cell can crash it or get a wrong count in the message; `asm` and `c` can't write one half of a split map of a named layer (`--parts map:ground-lo` looks for a layer `ground-lo`).
 
 ## Closed
 

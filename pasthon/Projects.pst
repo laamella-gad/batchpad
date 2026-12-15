@@ -1,0 +1,298 @@
+unit Projects
+
+{ Reading a project of any format, and converting it to another. }
+
+uses (
+    Ctm, Ctt, Files, Image, InOut, Palettes, Paths, Petmate, Preview, Settings, Seuck, Spd, Spm,
+    Strings, Tiled, TiledBin, TiledWrite, Tmd
+)
+
+type
+    export AnyProject = Project | SpriteProject | TiledMap
+
+const
+    LessThan = 60
+    OpenBrace = 123
+
+    { Extensions of outputs, and the format `--to` would name. }
+    OutputFormats = [
+        ".ctm": "ctm9",
+        ".ctt": "ctt9",
+        ".tmd": "tmd",
+        ".petmate": "petmate",
+        ".spd": "spd5",
+        ".spr": "spr",
+        ".spm": "spm",
+        ".a": "seuck-a",
+        ".b": "seuck-b",
+        ".tmx": "tmx",
+        ".tmj": "tiled-json",
+        ".json": "tiled-json",
+    ]
+
+{ The first byte of `data` that isn't white space, or 0. }
+function firstByte(data: List[Byte]): Byte
+    for b in data do
+        if b <> 32 and (b < 9 or b > 13) then
+            return b
+    return 0
+
+{ Whether `data`, from a file called `name` (in lower case), is a Tiled map. }
+function isTiled(name: String, data: List[Byte]): Boolean
+    if endsWith(name, suffix: ".tmx") or endsWith(name, suffix: ".tmj") then
+        return true
+    let first := firstByte(data)
+    if Integer(first) = LessThan then
+        return isSome(find(fromBytes(data), sub: "<map"))
+    if Integer(first) = OpenBrace and endsWith(name, suffix: ".json") then
+        return isSome(find(fromBytes(data), sub: "\"layers\""))
+    return false
+
+{ The format of `data`, read from `path`: one of the names of `--input-format`. }
+function detected(path: String, data: List[Byte]): Result[String, String]
+    let name := lowerCase(path)
+    let size := length(data)
+    if endsWith(name, suffix: ".a") and size = SeuckASize then
+        return Ok("seuck-a")
+    if endsWith(name, suffix: ".b") and size = SeuckBSize then
+        return Ok("seuck-b")
+    if endsWith(name, suffix: ".i") and size = SeuckISize then
+        return Ok("seuck-i")
+    if endsWith(name, suffix: ".tmd") and isTmd(data) then
+        return Ok("tmd")
+    if endsWith(name, suffix: ".petmate") or isPetmate(data) then
+        return Ok("petmate")
+    if isCtm(data) then
+        return Ok("ctm")
+    if isCtt(data) then
+        return Ok("ctt")
+    if isTiled(name, data) then
+        return Ok(if Integer(firstByte(data)) = LessThan then "tmx" else "tiled-json")
+    if isSpd(data) then
+        return Ok("spd")
+    if endsWith(name, suffix: ".spr") then
+        return Ok("spr")
+    if endsWith(name, suffix: ".spm") then
+        return Ok("spm")
+    if isHeaderless(data) then
+        return Ok("spd")
+    return Err("not a CharPad or SpritePad project")
+
+{ The format of what is in a `.P00` file: SEUCK names end in `.A` to `.I`. }
+function formatInside(p: P00): Result[String, String]
+    case p.kind of
+        "A":
+            return Ok("seuck-a")
+        "B":
+            return Ok("seuck-b")
+        "I":
+            return Ok("seuck-i")
+        "":
+            return Err("a .P00 file named '{p.name}' is not a SEUCK file")
+        else:
+            return Err("SEUCK .{p.kind} files aren't supported yet (#84)")
+
+{ `screen` is the Petmate screen to read, if given. }
+function readProject(
+    path: String,
+    format: String,
+    screen: Option[Integer],
+): Result[AnyProject, String]
+    var data := try readWhole(path)
+    if isP00(data) then
+        let inside := unwrapP00(data)
+        data := inside.body
+        if format = "" then
+            format := try formatInside(inside)
+    var found: Result[String, String] := Ok(format)
+    if format = "" then
+        found := detected(path, data)
+    if isSome(screen) and getOr(found, "") <> "petmate" then
+        return Err("screen is a setting of Petmate workspaces only")
+    let kind := try found
+    case kind of
+        "ctm":
+            return Ok(try parseCtm(data))
+        "spd":
+            return Ok(try parseSpd(data))
+        "spr":
+            if path = "-" then
+                return Err("a .spr needs a file name, to find its .inf")
+            let infPath := "{path}.inf"
+            let inf := if isFile(infPath) then try readWhole(infPath) else []
+            return Ok(try parseSpr(data, inf: inf))
+        "ctt":
+            return Ok(try parseCtt(data))
+        "tmd":
+            return Ok(try parseTmd(data))
+        "petmate":
+            return Ok(try parsePetmate(data, getOr(screen, 0)))
+        "spm":
+            return Ok(try parseSpm(data))
+        "seuck-a":
+            return Ok(try parseSeuckA(data))
+        "seuck-b":
+            return Ok(try parseSeuckB(data))
+        "seuck-b-sideways":
+            return Ok(try parseSeuckB(data, sideways: true))
+        "seuck-i":
+            return Ok(try parseSeuckIBackground(data))
+        "seuck-i-sprites":
+            return Ok(try parseSeuckISprites(data))
+        "tmx":
+            return Ok(try withNamedFiles(try parseTmx(fromBytes(data)), dirName(path)))
+        "tiled-json":
+            return Ok(try withNamedFiles(try parseTiledJson(fromBytes(data)), dirName(path)))
+        else:
+            return Err("unknown input format: {kind}")
+
+{ Reads the project at `path` (`format` is empty to detect it) and changes its settings. }
+export function loadProject(
+    path: String,
+    format: String,
+    settings: List[String],
+): Result[AnyProject, String]
+    var others: List[String] := []
+    var screen: Option[Integer] := None
+    for s in settings do
+        if startsWith(s, prefix: "screen=") then
+            let value := slice(s, 7, byteLength(s))
+            let number := parseInteger(value).getOr(-1)
+            if number < 0 then
+                return Err("screen must be 0 or more, not {value}")
+            screen := Some(number)
+        else
+            add(var others, s)
+    case try readProject(path, format, screen) of
+        Project(p): return Ok(try withSettings(p, others))
+        SpriteProject(p): return Ok(try withSettings(p, others))
+        TiledMap(m): return Ok(try withSettings(m, others))
+
+{ The format that the extension of `path` stands for. }
+export function formatOf(path: String): Option[String]
+    return get(OutputFormats, lowerCase(extension(path)))
+
+{ The number after `prefix` in an output format such as `ctm9`. }
+export function formatVersion(format: String, prefix: String): Option[Integer]
+    if startsWith(format, prefix) then
+        let digits := slice(format, byteLength(prefix), byteLength(format))
+        if parseInteger(digits) is Ok(version) then
+            return Some(version)
+    return None
+
+{ The files of `p` in `format` (empty to take it from the extension of `path`). What the
+  format can't hold gets a line in `leftOut`. }
+export function converted(
+    p: AnyProject,
+    path: String,
+    format: String,
+    var leftOut: List[String],
+): Result[List[Output], String]
+    if format = "" then
+        if formatOf(path) is Some(known) then
+            return converted(p, path, format: known, leftOut: var leftOut)
+        return Err("can't tell the output format from {path}; use --to")
+    case p of
+        Project(c): return convertedCtm(c, path, format: format, leftOut: var leftOut)
+        SpriteProject(s): return convertedSpd(s, path, format: format, leftOut: var leftOut)
+        TiledMap(m): return convertedTiled(m, path, format: format)
+
+function unknownFormat[T](format: String): Result[T, String]
+    return Err("unknown output format: {format}")
+
+function one(path: String, data: List[Byte]): List[Output]
+    return [Output(path: path, data: data)]
+
+{ The formats of one kind of project each: those that start with `ctm`, `ctt` or `spd`, and
+  the rest. }
+function convertedCtm(
+    p: Project,
+    path: String,
+    format: String,
+    var leftOut: List[String],
+): Result[List[Output], String]
+    case format of
+        "tmx", "tiled-json":
+            return tiledFiles(p, path, format: format, leftOut: var leftOut)
+        "petmate":
+            return Ok(one(path, try toPetmate(toC64(p), var leftOut)))
+        "tmd":
+            return Ok(one(path, try toTmd(toC64(p), var leftOut)))
+        "seuck-b", "seuck-b-sideways":
+            let sideways := format = "seuck-b-sideways"
+            return Ok(one(path, try toSeuckB(p, sideways, var leftOut)))
+        "seuck-a", "spm", "spr", "spr12":
+            return Err("can't convert a CTM project to {format}")
+        else:
+            pass
+    if startsWith(format, prefix: "spd") then
+        return Err("can't convert a CTM project to {format}")
+    if formatVersion(format, prefix: "ctt") is Some(version) then
+        return Ok(one(path, try toCtt(toTed(p, var leftOut), version, var leftOut)))
+    if formatVersion(format, prefix: "ctm") is Some(version) then
+        return Ok(one(path, try toCtm(toC64(p), version, var leftOut)))
+    return unknownFormat(format)
+
+function convertedSpd(
+    p: SpriteProject,
+    path: String,
+    format: String,
+    var leftOut: List[String],
+): Result[List[Output], String]
+    case format of
+        "tmx", "tiled-json", "petmate", "tmd":
+            return Err("can't convert a SpritePad project to {format}")
+        "seuck-b", "seuck-b-sideways":
+            return Err("can't convert a SPD project to {format}")
+        "seuck-a":
+            return Ok(one(path, try toSeuckA(p, var leftOut)))
+        "spm":
+            return Ok(one(path, try toSpm(p, var leftOut)))
+        "spr", "spr12":
+            if path = "-" then
+                return Err("a .spr needs a file name, to write its .inf next to it")
+            let files := if format = "spr" then toSpr(p, var leftOut) else toSprPainter(p, var leftOut)
+            let made := try files
+            let inf := Output(path: "{path}.inf", data: made.inf)
+            return Ok([Output(path: path, data: made.spr), inf])
+        else:
+            pass
+    if startsWith(format, prefix: "ctm") or startsWith(format, prefix: "ctt") then
+        return Err("can't convert a SPD project to {format}")
+    if formatVersion(format, prefix: "spd") is Some(version) then
+        return Ok(one(path, try toSpd(p, version, var leftOut)))
+    return unknownFormat(format)
+
+{ A Tiled map of the map of `p`, and the tileset image it names, next to it. }
+function tiledFiles(
+    p: Project,
+    path: String,
+    format: String,
+    var leftOut: List[String],
+): Result[List[Output], String]
+    if path = "-" then
+        let reason := "to write its tileset image next to it"
+        return Err("a Tiled map made from a CharPad project needs a file name, {reason}")
+    let imagePath := withExtension(path, ext: ".png")
+    let sheet := try tileSheet(p)
+    let m := try fromProject(p, baseName(imagePath), sheet, var leftOut)
+    let palette := if p.ted then tedPalette() else Vice
+    return Ok([
+        Output(path: path, data: tiledText(m, format)),
+        Output(path: imagePath, data: toPng(sheet.image, palette)),
+    ])
+
+function tiledText(m: TiledMap, format: String): List[Byte]
+    return if format = "tmx" then toTmx(m) else toTiledJson(m)
+
+function convertedTiled(m: TiledMap, path: String, format: String): Result[List[Output], String]
+    if format = "tmx" or format = "tiled-json" then
+        return Ok(one(path, tiledText(m, format)))
+    if format = "seuck-a" or format = "seuck-b-sideways" then
+        return Err("can't convert a TILED project to {format}")
+    let isCharPad := startsWith(format, prefix: "ctm") or startsWith(format, prefix: "ctt")
+    if isCharPad or format = "tmd" or format = "petmate" then
+        return Err("a Tiled map has no chars: give them with --base project.ctm")
+    if format = "seuck-b" then
+        return Err("can't convert a TILED project to {format}")
+    return Err("can't convert a Tiled map to {format}")

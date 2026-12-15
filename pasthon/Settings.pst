@@ -1,0 +1,161 @@
+unit Settings
+
+{ The project settings that `--set name=value` changes. }
+
+uses Ctm, Spd, Strings, Tiled
+
+const
+    MaxInteger = 9223372036854775807
+    export ModeNames = ["hires", "multicolour", "ecm", "hires-bitmap", "multicolour-bitmap"]
+    export ColouringNames = ["project", "tile", "char"]
+
+function colourValue(name: String, value: String, last: Integer): Result[Byte, String]
+    let n := parseInteger(value).getOr(-1)
+    if n < 0 or n > last then
+        return Err("{name} must be 0-{last}, not {value}")
+    return Ok(Byte(n))
+
+{ The place of `value` in `names`. }
+function pick(name: String, value: String, names: List[String]): Result[Integer, String]
+    for i := 0 to length(names) - 1 do
+        if names[i] = value then
+            return Ok(i)
+    return Err("{name} must be one of {join(names, separator: ", ")}, not {value}")
+
+function withFlexiGrid(p: Project, value: String): Result[Project, String]
+    if value = "off" then
+        p.flexiGrid.settings := p.flexiGrid.settings and $7F
+        return Ok(p)
+    let sizes := for part in split(value, separator: ",") do parseInteger(part).getOr(0)
+    if length(sizes) <> 2 or any(iter(sizes), n => n < 1 or n > 256) then
+        return Err("flexi-grid must be W,H (1-256 each) or off, not {value}")
+    p.flexiGrid.width := UInt16(sizes[0])
+    p.flexiGrid.height := UInt16(sizes[1])
+    p.flexiGrid.settings := p.flexiGrid.settings or $80
+    return Ok(p)
+
+{ `p` with one setting changed. }
+export function withSetting(p: Project, name: String, value: String): Result[Project, String]
+    let last := if p.ted then 127 else 15
+    case name of
+        "mode":
+            p.displayMode := DisplayMode(try pick(name, value, ModeNames))
+        "colouring":
+            p.colouring := ColouringMethod(try pick(name, value, ColouringNames))
+        "bg0":
+            p.chipColours[0] := try colourValue(name, value, last)
+        "bg1":
+            p.chipColours[1] := try colourValue(name, value, last)
+        "bg2":
+            p.chipColours[2] := try colourValue(name, value, last)
+        "bg3":
+            p.chipColours[3] := try colourValue(name, value, last)
+        "colour":
+            p.colours[0] := try colourValue(name, value, last)
+        "vmx-lo":
+            p.colours[1] := try colourValue(name, value, last)
+        "vmx-hi":
+            p.colours[2] := try colourValue(name, value, last)
+        "key-map":
+            p.keyMap := try colourValue(name, value, last: 15)
+        "tiles":
+            if value <> "off" then
+                return Err("tiles can only be set to off")
+            return withoutTiles(p)
+        "flexi-grid":
+            return withFlexiGrid(p, value)
+        else:
+            return Err("unknown CharPad setting: {name}")
+    return Ok(p)
+
+function overlayDistance(name: String, value: String): Result[Int16, String]
+    let n := parseInteger(value).getOr(MaxInteger)
+    if n < -32768 or n > 32767 then
+        return Err("{name} must be -32768 to 32767, not {value}")
+    return Ok(Int16(n))
+
+{ `p` with one setting changed. }
+export function withSetting(
+    p: SpriteProject,
+    name: String,
+    value: String,
+): Result[SpriteProject, String]
+    case name of
+        "bg":
+            p.colours[0] := try colourValue(name, value, last: 15)
+        "mc1":
+            p.colours[1] := try colourValue(name, value, last: 15)
+        "mc2":
+            p.colours[2] := try colourValue(name, value, last: 15)
+        "sprite-overlay":
+            p.spriteOverlay := try overlayDistance(name, value)
+        "tile-overlay":
+            p.tileOverlay := try overlayDistance(name, value)
+        "tiles":
+            if value <> "off" then
+                return Err("tiles can only be set to off")
+            p.tileSystem := false
+            p.tiles := []
+            p.tileAnims := []
+        else:
+            return Err("unknown SpritePad setting: {name}")
+    return Ok(p)
+
+type
+    { A `--set name=value`. }
+    export Setting = record
+        export name: String
+        export value: String
+
+export function parseSetting(s: String): Result[Setting, String]
+    let at := getOr(find(s, sub: "="), default: 0)
+    if at < 1 then
+        return Err("--set needs name=value, not {s}")
+    return Ok(Setting(name: slice(s, 0, at), value: slice(s, at + 1, byteLength(s))))
+
+{ `p` with all of `settings` changed, each `name=value`. }
+export function withSettings(p: Project, settings: List[String]): Result[Project, String]
+    for s in settings do
+        let setting := try parseSetting(s)
+        p := try withSetting(p, setting.name, value: setting.value)
+    return Ok(p)
+
+{ `p` with all of `settings` changed, each `name=value`. }
+export function withSettings(
+    p: SpriteProject,
+    settings: List[String],
+): Result[SpriteProject, String]
+    for s in settings do
+        let setting := try parseSetting(s)
+        p := try withSetting(p, setting.name, value: setting.value)
+    return Ok(p)
+
+{ `m` with one setting changed: what the parts take from it. }
+export function withSetting(m: TiledMap, name: String, value: String): Result[TiledMap, String]
+    case name of
+        "layer":
+            m.layerName := value
+        "tileset":
+            m.tilesetName := value
+        "empty-tile":
+            let n := parseInteger(value).getOr(-1)
+            if n < 0 or n > $FFFF then
+                return Err("empty-tile must be 0 to 65535, not {value}")
+            m.emptyTile := n
+        "object-units":
+            if value <> "tiles" and value <> "pixels" then
+                return Err("object-units must be tiles or pixels, not {value}")
+            m.objectPixels := value = "pixels"
+        "object-fields":
+            let fields := for f in split(value, separator: ",") do trim(f)
+            m.objectFields := for f in fields do if f = "" then continue else f
+        else:
+            return Err("unknown Tiled setting: {name}")
+    return Ok(m)
+
+{ `m` with all of `settings` changed, each `name=value`. }
+export function withSettings(m: TiledMap, settings: List[String]): Result[TiledMap, String]
+    for s in settings do
+        let setting := try parseSetting(s)
+        m := try withSetting(m, setting.name, value: setting.value)
+    return Ok(m)

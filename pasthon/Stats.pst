@@ -1,0 +1,116 @@
+unit Stats
+
+{ Usage statistics of a CharPad project as plain text: how often each char is used in the
+  tiles and the map, and each tile in the map. Described in docs/cli.md under stats. }
+
+uses Ctm, Strings
+
+type
+    Usage = record
+        { Per char: cells of tiles, and char cells of the map. }
+        inTiles: List[Integer]
+        inMap: List[Integer]
+        { Per tile: map cells. }
+        tileInMap: List[Integer]
+        { References to what the project doesn't have. }
+        missingChars: Integer := 0
+        missingTiles: Integer := 0
+
+{ Counts the use of `c` in `counts`, or in `missing` when there is no such number. }
+procedure use(var counts: List[Integer], var missing: Integer, c: UInt16)
+    if Integer(c) < length(counts) then
+        inc(var counts[Integer(c)])
+    else
+        inc(var missing)
+
+function usage(p: Project): Usage
+    var u := Usage(
+        inTiles: for _ in p.chars do 0,
+        inMap: for _ in p.chars do 0,
+        tileInMap: for _ in p.tiles do 0,
+    )
+    for t in p.tiles do
+        for c in t.cells do
+            use(var u.inTiles, var u.missingChars, c)
+    for v in p.map do
+        if not p.tileSystem then
+            use(var u.inMap, var u.missingChars, v)
+        else if Integer(v) >= length(p.tiles) then
+            inc(var u.missingTiles)
+        else
+            inc(var u.tileInMap[Integer(v)])
+            for c in p.tiles[Integer(v)].cells do
+                use(var u.inMap, var u.missingChars, c)
+    return u
+
+function charLines(p: Project, source: String): List[String]
+    let u := usage(p)
+    var unused := 0
+    for i := 0 to length(p.chars) - 1 do
+        if u.inTiles[i] = 0 and u.inMap[i] = 0 then
+            inc(var unused)
+    var text := ["Char usage{source}", "{length(p.chars)} chars, {unused} not used"]
+    if p.tileSystem then
+        add(var text, "{length(p.tiles)} tiles of {p.tileWidth} x {p.tileHeight} chars")
+    let things := if p.tileSystem then "tiles" else "chars"
+    let cells := p.mapWidth * p.mapHeight
+    add(var text, "map {p.mapWidth} x {p.mapHeight} {things}, {cells} cells")
+    add(var text, "")
+    add(var text, if p.tileSystem then "char  in tiles  in map" else "char  in map")
+    for i := 0 to length(p.chars) - 1 do
+        let inTiles := if p.tileSystem then "{u.inTiles[i]:10}" else ""
+        add(var text, "{i:4}{inTiles}{u.inMap[i]:8}")
+    if u.missingChars > 0 then
+        add(var text, "")
+        add(var text, "{u.missingChars} cells use a char the project doesn't have")
+    return concat(text, missingTileLines(u))
+
+function missingTileLines(u: Usage): List[String]
+    if u.missingTiles = 0 then
+        return []
+    return ["", "{u.missingTiles} map cells use a tile the project doesn't have"]
+
+function tileLines(p: Project, source: String): List[String]
+    let u := usage(p)
+    let unused := length(for n in u.tileInMap do if n = 0 then n else continue)
+    let named := any(iter(p.tiles), t => length(t.name) > 0)
+    let cells := p.mapWidth * p.mapHeight
+    var text := [
+        "Tile usage{source}",
+        "{length(p.tiles)} tiles, {unused} not in the map",
+        "map {p.mapWidth} x {p.mapHeight} tiles, {cells} cells",
+        "",
+        "tile  in map{if named then "  name" else ""}",
+    ]
+    for i := 0 to length(p.tiles) - 1 do
+        add(var text, "{i:4}{u.tileInMap[i]:8}")
+    return concat(text, missingTileLines(u))
+
+{ The bytes of the statistics of `what`: `chars` or `tiles`. They hold the tile names as
+  the project has them. An `Err` for tiles of a project without them. }
+export function statsText(
+    p: Project,
+    what: String,
+    source: String := "",
+    crlf: Boolean := false,
+): Result[List[Byte], String]
+    let named := if source = "" then "" else " of {source}"
+    if what = "tiles" and not p.tileSystem then
+        return Err("the project has no tiles")
+    if what <> "chars" and what <> "tiles" then
+        return Err("no statistics of {what} (chars, tiles)")
+    let text := if what = "chars" then charLines(p, named) else tileLines(p, named)
+    var data: List[Byte] := []
+    for i := 0 to length(text) - 1 do
+        append(var data, more: bytes(text[i]))
+        { The table of tiles starts at line 5. }
+        if what = "tiles" and i >= 5 and i - 5 < length(p.tiles) then
+            if length(p.tiles[i - 5].name) > 0 then
+                append(var data, more: bytes("  "))
+                append(var data, more: p.tiles[i - 5].name)
+        append(var data, more: bytes(if crlf then "\r\n" else "\n"))
+    return Ok(data)
+
+procedure append(var data: List[Byte], more: List[Byte])
+    for b in more do
+        add(var data, b)

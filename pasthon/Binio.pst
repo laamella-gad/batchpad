@@ -1,0 +1,114 @@
+unit Binio
+
+{ Little-endian byte reading and writing, shared by the file formats. Reads give an `Err`
+  that says where in the file they failed. }
+
+uses Strings
+
+type
+    { Reads `data` from `pos` on. }
+    export FileReader = record
+        export data: List[Byte]
+        export pos: Integer := 0
+
+    export FileWriter = record
+        export data: List[Byte] := []
+        { For formats that number their blocks. }
+        export blocks: Integer := 0
+
+{ `message` with the place in the file. }
+export function located(r: FileReader, message: String): String
+    return "{message} at offset {r.pos}"
+
+export function readU8(var r: FileReader): Result[Byte, String]
+    if r.pos >= length(r.data) then
+        return Err(located(r, "unexpected end of file"))
+    let b := r.data[r.pos]
+    inc(var r.pos)
+    return Ok(b)
+
+export function readU16(var r: FileReader): Result[UInt16, String]
+    let low := try readU8(var r)
+    let high := try readU8(var r)
+    return Ok(UInt16(low) or (UInt16(high) shl 8))
+
+{ Moves over `count` bytes and gives the position of the first. }
+function taken(var r: FileReader, count: Integer): Result[Integer, String]
+    let start := r.pos
+    if count > length(r.data) - start then
+        r.pos := length(r.data)
+        return Err(located(r, "unexpected end of file"))
+    inc(var r.pos, count)
+    return Ok(start)
+
+{ The next `count` bytes. }
+export function readU8s(var r: FileReader, count: Integer): Result[List[Byte], String]
+    let start := try taken(var r, count)
+    return Ok(for i := start to start + count - 1 do r.data[i])
+
+{ The next `count` words. }
+export function readU16s(var r: FileReader, count: Integer): Result[List[UInt16], String]
+    let start := try taken(var r, count * 2)
+    let words := (
+        for i := 0 to count - 1
+        do UInt16(r.data[start + i * 2])
+        or (UInt16(r.data[start + i * 2 + 1]) shl 8)
+    )
+    return Ok(words)
+
+{ The bytes of a 0-terminated string. They are in no known encoding, so not a `String`. }
+export function readZString(var r: FileReader): Result[List[Byte], String]
+    var text: List[Byte] := []
+    while true do
+        let b := try readU8(var r)
+        if b = 0 then
+            return Ok(text)
+        add(var text, b)
+
+export procedure writeU8(var w: FileWriter, b: Byte)
+    add(var w.data, b)
+
+{ The low 16 bits of `n`. }
+export procedure writeU16(var w: FileWriter, n: Integer)
+    add(var w.data, Byte(n and $FF))
+    add(var w.data, Byte((n shr 8) and $FF))
+
+export procedure writeU8s(var w: FileWriter, data: List[Byte])
+    for b in data do
+        add(var w.data, b)
+
+export procedure writeU16s(var w: FileWriter, words: List[UInt16])
+    for word in words do
+        writeU16(var w, Integer(word))
+
+export procedure writeZString(var w: FileWriter, text: List[Byte])
+    writeU8s(var w, text)
+    writeU8(var w, 0)
+
+{ `counted(3, "tiles")` is "3 tiles", `counted(1, "tiles")` is "1 tile". }
+export function counted(n: Integer, things: String): String
+    if n = 1 then
+        return "1 {slice(things, 0, byteLength(things) - 1)}"
+    return "{n} {things}"
+
+test "words are little-endian"
+    var r := FileReader(data: [$34, $12, 1, 0, 2, 0])
+    assert readU16(var r).get() = $1234
+    assert readU16s(var r, 2).get() = [1, 2]
+
+test "reading past the end says where"
+    var r := FileReader(data: [1])
+    assert readU16(var r) = Err("unexpected end of file at offset 1")
+    var s := FileReader(data: [1, 2, 3])
+    assert readU8s(var s, 4) = Err("unexpected end of file at offset 3")
+
+test "0-terminated strings"
+    var w := FileWriter()
+    writeZString(var w, bytes("ab"))
+    assert w.data = [97, 98, 0]
+    var r := FileReader(data: w.data)
+    assert readZString(var r).get() = [97, 98]
+
+test "counted"
+    assert counted(1, "tiles") = "1 tile"
+    assert counted(0, "tiles") = "0 tiles"

@@ -1,0 +1,277 @@
+unit TiledBin
+
+{ Raw binary parts of a Tiled map: tile numbers of a layer, their flip flags and the tags of
+  the tiles. Part names are described in docs/cli.md, the numbering in docs/tiled.md. Also
+  Tiled maps into and from CharPad projects. }
+
+uses Binio, Ctm, Paths, Preview, RawBin, Strings, Tiled
+
+type
+    { `map:ground-lo` is the base `map-lo` of the layer `ground`. }
+    export MapPart = record
+        export base: String
+        { Empty for the layer taken by default. }
+        export layer: String
+
+const
+    { `map` can also name a layer: `map:ground`, `map-lo:ground` is written `map:ground-lo`;
+      `objects` an object layer: `objects:enemies`. }
+    export TiledParts = ["map", "map-lo", "map-hi", "map-flags", "tile-tags", "objects"]
+
+    { The class number of an object without a class. }
+    NoClass = 255
+
+export function splitMapPart(part: String): MapPart
+    for base in ["map", "map-flags", "objects"] do
+        if not startsWith(part, prefix: "{base}:") then
+            continue
+        let name := slice(part, byteLength(base) + 1, byteLength(part))
+        for half in ["-lo", "-hi"] do
+            if base <> "objects" and endsWith(name, suffix: half) and byteLength(name) > 3 then
+                return MapPart(base: "{base}{half}", layer: slice(name, 0, byteLength(name) - 3))
+        return MapPart(base: base, layer: name)
+    return MapPart(base: part, layer: "")
+
+{ Whether `a` and `b` are the same external tileset, listed twice. }
+function isSameSource(a, b: Tileset): Boolean
+    return a.source <> "" and b.source <> "" and normalized(a.source) = normalized(b.source)
+
+{ The tile numbers of `gids`, counted from 0 in tileset `index`. }
+function tileNumbers(
+    t: TiledMap,
+    index: Integer,
+    gids: List[Integer],
+    layer: String,
+): Result[List[UInt16], String]
+    var numbers: List[UInt16] := []
+    for gid in gids do
+        if gid = 0 then
+            add(var numbers, UInt16(t.emptyTile))
+            continue
+        let id := gid and IdMask
+        { The tileset the number is in: the last one that starts at or before it. }
+        var owner := -1
+        for i := 0 to length(t.tilesets) - 1 do
+            let first := t.tilesets[i].firstGid
+            if first <= id and (owner < 0 or first > t.tilesets[owner].firstGid) then
+                owner := i
+        let isOther := owner <> index
+        if owner < 0 or (isOther and not isSameSource(t.tilesets[index], t.tilesets[owner])) then
+            let hint := "pick it with --set tileset=NAME or draw with one tileset"
+            return Err("layer {layer} has a cell of another tileset (tile {id}); {hint}")
+        let n := id - t.tilesets[owner].firstGid
+        if n > $FFFF then
+            return Err("tile number {n} doesn't fit in 16 bits")
+        add(var numbers, UInt16(n))
+    return Ok(numbers)
+
+{ The gids of `o.area`, or of the whole layer. }
+function areaGids(layer: TileLayer, o: BinOptions): Result[List[Integer], String]
+    let a := try checkedArea(layer.width, layer.height, o)
+    var gids: List[Integer] := []
+    for y := a.y to a.y + a.height - 1 do
+        for x := a.x to a.x + a.width - 1 do
+            add(var gids, layer.gids[y * layer.width + x])
+    return Ok(gids)
+
+{ --------------------------------------------------------------------- objects }
+
+{ Class, x and y (words), width and height, then a byte per field. }
+export function objectRecordSize(t: TiledMap): Integer
+    return 7 + length(t.objectFields)
+
+{ `v` pixels in units of `unitSize`: pixels round, tiles floor. }
+function inUnits(
+    v: Real,
+    unitSize: Integer,
+    inPixels: Boolean,
+    last: Integer,
+    what: String,
+): Result[Integer, String]
+    if v < 0.0 then
+        return Err("{what} is negative ({v})")
+    let exact := if inPixels then v + 0.5 else v / Real(unitSize)
+    { Far above what fits, but still an Integer. }
+    let n := trunc(min(exact, 1000000000000000.0))
+    if n > last then
+        return Err("{what} {n} doesn't fit in {if last = 255 then "a byte" else "a word"}")
+    return Ok(n)
+
+function fieldByte(o: TiledObject, name: String, what: String): Result[Byte, String]
+    var found := Property(name: name, kind: "", value: "")
+    for p in o.properties do
+        if p.name = name then
+            found := p
+    if found.value = "" then
+        return Ok(0)
+    if found.kind = "bool" then
+        return Ok(Byte(if found.value = "true" then 1 else 0))
+    if parseInteger(found.value) is Ok(n) then
+        if n < -128 or n > 255 then
+            return Err("{what}: {name} {n} doesn't fit in a byte")
+        return Ok(Byte(n and $FF))
+    return Err("{what}: {name} is not an integer: {found.value}")
+
+{ The objects of a layer, a record each: class number ($ff: none), x and y (little-endian
+  words), width, height, then one byte per `objectFields`. }
+export function objectRecords(t: TiledMap, layer: String): Result[List[Byte], String]
+    let objects := (try objectLayer(t, layer)).objects
+    let classes := objectClasses(t)
+    if length(classes) > NoClass then
+        let count := length(classes)
+        return Err("the map has {count} object classes; at most 255 fit in a byte")
+    if not t.objectPixels and min(t.tileWidth, t.tileHeight) <= 0 then
+        return Err("the map has no tile size, so object positions can't be in tiles")
+    let wide := t.tileWidth
+    let high := t.tileHeight
+    let px := t.objectPixels
+    var w := FileWriter()
+    for o in objects do
+        let what := if o.name <> "" then "object {o.name} (id {o.id})" else "object {o.id}"
+        var number := NoClass
+        for i := 0 to length(classes) - 1 do
+            if classes[i] = o.class then
+                number := i
+        writeU8(var w, Byte(number))
+        writeU16(var w, try inUnits(o.x, wide, px, last: $FFFF, what: "{what}: x"))
+        writeU16(var w, try inUnits(o.y, high, px, last: $FFFF, what: "{what}: y"))
+        writeU8(var w, Byte(try inUnits(o.width, wide, px, last: 255, what: "{what}: width")))
+        writeU8(var w, Byte(try inUnits(o.height, high, px, last: 255, what: "{what}: height")))
+        for f in t.objectFields do
+            writeU8(var w, try fieldByte(o, f, what: what))
+    return Ok(w.data)
+
+{ ------------------------------------------------------------------------ parts }
+
+{ How many tiles the tileset has, by its count or its highest described tile. }
+export function tileTotal(s: Tileset): Integer
+    var count := s.tileCount
+    for k in s.tiles do
+        count := max(count, k.id + 1)
+    return count
+
+function tileTags(s: Tileset): Result[List[Byte], String]
+    var tags: List[Byte] := for i := 1 to tileTotal(s) do 0
+    for k in s.tiles do
+        let text := propertyValue(k.properties, "tag")
+        if text = "" then
+            continue
+        if parseInteger(text) is Ok(n) then
+            if n < 0 or n > 255 then
+                return Err("tile {k.id}: tag {n} doesn't fit in a byte")
+            if k.id < 0 then
+                return Err("a tile of the tileset has the number {k.id}")
+            tags[k.id] := Byte(n)
+        else
+            return Err("tile {k.id}: tag is not a number: {text}")
+    return Ok(tags)
+
+function flipByte(gid: Integer): Byte
+    return Byte((gid and FlipMask) shr 24)
+
+{ One part of a Tiled map, `part` one of `TiledParts` or `map:LAYER`. }
+export function binPart(
+    t: TiledMap,
+    part: String,
+    o: BinOptions := BinOptions(),
+): Result[List[Byte], String]
+    var p := splitMapPart(part)
+    if startsWith(part, prefix: "map:") and isErr(tileLayer(t, p.layer)) then
+        let whole := slice(part, 4, byteLength(part))
+        if isOk(tileLayer(t, whole)) then
+            { A layer that really is called x-lo. }
+            p := MapPart(base: "map", layer: whole)
+    case p.base of
+        "map", "map-lo", "map-hi":
+            let layer := try tileLayer(t, p.layer)
+            let index := try tilesetIndex(t)
+            let gids := try areaGids(layer, o)
+            let numbers := try tileNumbers(t, index, gids, layer.name)
+            return cellBytes(numbers, "map", part: p.base, o: o)
+        "map-flags":
+            let gids := try areaGids(try tileLayer(t, p.layer), o)
+            return Ok(for gid in gids do flipByte(gid))
+        "tile-tags":
+            return tileTags(t.tilesets[try tilesetIndex(t)])
+        "objects":
+            return objectRecords(t, p.layer)
+        else:
+            return Err("a Tiled map has no part {part}")
+
+{ ------------------------------------------------------------- CharPad projects }
+
+{ `base` with its map replaced by the tile layer of `t` (`--set layer=NAME`): tile numbers
+  when `base` uses tiles, char numbers when not. Flip flags don't fit a CharPad map and are
+  left out. }
+export function withMap(
+    t: TiledMap,
+    base: Project,
+    var leftOut: List[String],
+): Result[Project, String]
+    let layer := try tileLayer(t)
+    let numbers := try tileNumbers(t, try tilesetIndex(t), layer.gids, layer.name)
+    let thing := if base.tileSystem then "tile" else "char"
+    let count := if base.tileSystem then length(base.tiles) else length(base.chars)
+    for n in numbers do
+        if Integer(n) >= count then
+            let has := "the base project has {count} {thing}s"
+            return Err("layer {layer.name} uses {thing} {n}, {has}")
+    var p := base
+    p.map := numbers
+    p.mapWidth := layer.width
+    p.mapHeight := layer.height
+    let flipped := length(for g in layer.gids do if (g and FlipMask) <> 0 then 1 else continue)
+    if flipped > 0 then
+        add(var leftOut, "the flip flags of {counted(flipped, "cells")}")
+    if length(base.triggers) > 0 then
+        p.triggers := []
+        add(var leftOut, "the base project's trigger map")
+    if length(base.cellColours) > 0 then
+        p.cellColours := []
+        add(var leftOut, "the base project's cell colours")
+    return Ok(p)
+
+{ A Tiled map of the map of `p`: one tile layer `map` and one tileset whose image, `sheet`
+  in the file `image`, shows the tiles, or the chars without tiles. Tile numbers stay as
+  they are in CharPad, so `bin` gives the same map bytes from either. }
+export function fromProject(
+    p: Project,
+    image: String,
+    sheet: TileSheet,
+    var leftOut: List[String],
+): Result[TiledMap, String]
+    if p.mapWidth = 0 or p.mapHeight = 0 then
+        return Err("the project has no map")
+    let width := if p.tileSystem then p.tileWidth * 8 else 8
+    let height := if p.tileSystem then p.tileHeight * 8 else 8
+    if length(p.cellColours) > 0 then
+        let reason := "the tileset shows every char in one colour"
+        add(var leftOut, "the colour of each map cell ({reason})")
+    if length(p.triggers) > 0 then
+        add(var leftOut, "the trigger map")
+    let tileset := Tileset(
+        name: if p.tileSystem then "tiles" else "chars",
+        image: image,
+        tileWidth: width,
+        tileHeight: height,
+        tileCount: sheet.count,
+        columns: sheet.columns,
+        imageWidth: sheet.image.width,
+        imageHeight: sheet.image.height,
+    )
+    let layer := TileLayer(
+        name: "map",
+        width: p.mapWidth,
+        height: p.mapHeight,
+        gids: for v in p.map do Integer(v) + 1,
+        properties: [],
+    )
+    let m := TiledMap(
+        width: p.mapWidth,
+        height: p.mapHeight,
+        tileWidth: width,
+        tileHeight: height,
+        tilesets: [tileset],
+        layers: [layer],
+    )
+    return Ok(m)

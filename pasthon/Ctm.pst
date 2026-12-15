@@ -1,0 +1,1119 @@
+unit Ctm
+
+{ CharPad project files (.ctm), versions 1 to 9. Layouts are described in
+  docs/charpad.md. }
+
+uses Binio, Strings
+
+type
+    export DisplayMode = (HiresText, MulticolourText, EcmText, HiresBitmap, MulticolourBitmap)
+
+    export ColouringMethod = (PerProject, PerTile, PerChar)
+
+    { Colour RAM colour, then the low and high nibble for screen RAM (the two colours of a
+      bitmap cell). Text modes only use the first. }
+    export Colours = Array[Byte, 3]
+
+    { The 8 rows of a char. }
+    export CharRows = Array[Byte, 8]
+
+    export CharDef = record
+        export data: CharRows := filled(0)
+        export material: Byte := 0
+        { Only meaningful when colouring is per char. }
+        export colours: Colours := filled(0)
+
+    export Tile = record
+        { Char numbers, row by row. }
+        export cells: List[UInt16] := []
+        { Only meaningful when colouring is per tile. }
+        export colours: Colours := filled(0)
+        export tag: Byte := 0
+        { The bytes of the name, which are in no known encoding. }
+        export name: List[Byte] := []
+
+    export FlexiGrid = record
+        export width: UInt16 := 0
+        export height: UInt16 := 0
+        { `ETUx xxCC`, see docs/charpad.md. }
+        export settings: Byte := 0
+
+    { The parts of a Petmate screen a CharPad project has no room for. }
+    export ScreenExtras = record
+        export border: Byte := 0
+        { "upper" or "lower": the screen uses the C64 ROM charset, which isn't in `chars`
+          (they are blank stand-ins). }
+        export romChars: String := ""
+        { The screen's name. }
+        export name: String := ""
+        { The name of its own charset. }
+        export fontName: String := ""
+        { How many screens the workspace holds. }
+        export screens: Integer := 0
+
+    export Project = record
+        export version: Integer := 0
+        { A CharPad C16 project (`.ctt`): colours are 7 bit TED colours. }
+        export ted: Boolean := false
+        export displayMode: DisplayMode := DisplayMode.HiresText
+        export colouring: ColouringMethod := ColouringMethod.PerProject
+        export tileSystem: Boolean := false
+        export keyMap: Byte := 0
+        export flexiGrid: FlexiGrid := FlexiGrid()
+        { $d021-$d024, as stored. }
+        export chipColours: Array[Byte, 4] := filled(0)
+        { Used when colouring is per project. }
+        export colours: Colours := filled(0)
+        export chars: List[CharDef] := []
+        export tileWidth: Integer := 0
+        export tileHeight: Integer := 0
+        { Empty when the tile system is off. }
+        export tiles: List[Tile] := []
+        export mapWidth: Integer := 0
+        export mapHeight: Integer := 0
+        { Tile numbers, or char numbers without tiles. }
+        export map: List[UInt16] := []
+        { A byte per map cell, or empty: Tilemedo's trigger map, no CTM has one. }
+        export triggers: List[Byte] := []
+        { A colour per map cell of a char map, or empty: Petmate's colour RAM, no CTM has
+          one. }
+        export cellColours: List[Byte] := []
+        { What else a Petmate screen holds. }
+        export screen: ScreenExtras := ScreenExtras()
+
+    { A char as a tile cell uses it: with a material and colour of its own. }
+    CellUse = record
+        cell: UInt16
+        material: Byte
+        colour: Byte
+
+const
+    MaxItems = 65536
+
+{ Colour bytes per char or tile in the V8 and V9 colour blocks. }
+export function colourCount(mode: DisplayMode): Integer
+    return case mode of
+        HiresText, MulticolourText, EcmText: 1
+        HiresBitmap: 2
+        MulticolourBitmap: 3
+
+export function hasBit(b: Byte, bit: Integer): Boolean
+    return ((b shr bit) and 1) = 1
+
+function flagBit(on: Boolean, bit: Integer): Byte
+    return if on then Byte(1 shl bit) else 0
+
+{ ------------------------------------------------------------------------ reading }
+
+{ Every block starts with `$da, $b0 | n`, n counting the blocks in order. }
+export function readMarker(var r: FileReader, what: String): Result[Byte, String]
+    let start := r.pos
+    if try readU8(var r) <> $DA then
+        r.pos := start
+        return Err(located(r, "missing block marker before {what}"))
+    return readU8(var r)
+
+function readColours(var r: FileReader, mode: DisplayMode): Result[Colours, String]
+    var c: Colours := filled(0)
+    case colourCount(mode) of
+        1:
+            c[0] := try readU8(var r)
+        2:
+            c[1] := try readU8(var r)
+            c[2] := try readU8(var r)
+        else:
+            for i := 0 to 2 do
+                c[i] := try readU8(var r)
+    return Ok(c)
+
+function readDisplayMode(var r: FileReader, last: DisplayMode): Result[DisplayMode, String]
+    let mode := Integer(try readU8(var r))
+    if mode > Integer(last) then
+        return Err(located(r, "unknown display mode {mode}"))
+    return Ok(DisplayMode(mode))
+
+function readColouring(var r: FileReader): Result[ColouringMethod, String]
+    let colouring := Integer(try readU8(var r))
+    if colouring > Integer(ColouringMethod.PerChar) then
+        return Err(located(r, "unknown colouring method {colouring}"))
+    return Ok(ColouringMethod(colouring))
+
+{ The colouring byte of V1 to V4. }
+function readOldColouring(var r: FileReader): Result[Integer, String]
+    let colouring := Integer(try readU8(var r))
+    if colouring > 2 then
+        return Err(located(r, "unknown colouring method {colouring}"))
+    return Ok(colouring)
+
+function readMulticolour(var r: FileReader): Result[DisplayMode, String]
+    return Ok(textMode(try readU8(var r) = 1))
+
+function textMode(multicolour: Boolean): DisplayMode
+    return if multicolour then DisplayMode.MulticolourText else DisplayMode.HiresText
+
+function readRows(var r: FileReader): Result[CharRows, String]
+    var rows: CharRows := filled(0)
+    for i := 0 to 7 do
+        rows[i] := try readU8(var r)
+    return Ok(rows)
+
+export function readCharList(var r: FileReader, count: Integer): Result[List[CharDef], String]
+    return Ok(for i := 1 to count do CharDef(data: try readRows(var r)))
+
+{ `count` tiles of `cellCount` cells, a word each. }
+export function readTileList(
+    var r: FileReader,
+    count: Integer,
+    cellCount: Integer,
+): Result[List[Tile], String]
+    return Ok(for i := 1 to count do Tile(cells: try readU16s(var r, cellCount)))
+
+{ The chip colours the versions up to 6 have ($d021-$d023) and the project's colour. }
+function readOldColours(var r: FileReader, p: Project): Result[Project, String]
+    for i := 0 to 2 do
+        p.chipColours[i] := try readU8(var r)
+    p.colours[0] := try readU8(var r)
+    return Ok(p)
+
+function readAllColours(var r: FileReader, p: Project): Result[Project, String]
+    for i := 0 to 3 do
+        p.chipColours[i] := try readU8(var r)
+    for i := 0 to 2 do
+        p.colours[i] := try readU8(var r)
+    return Ok(p)
+
+export function readMapSize(var r: FileReader, p: Project): Result[Project, String]
+    p.mapWidth := Integer(try readU16(var r))
+    p.mapHeight := Integer(try readU16(var r))
+    return Ok(p)
+
+{ A colour per tile: the bits of `mask`. }
+function readTileColours(var r: FileReader, p: Project, mask: Byte): Result[Project, String]
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].colours[0] := try readU8(var r) and mask
+    return Ok(p)
+
+export function readChars(var r: FileReader): Result[List[CharDef], String]
+    _ := try readMarker(var r, "chars")
+    let count := Integer(try readU16(var r)) + 1
+    return readCharList(var r, count)
+
+{ The tile block up to, not including, the tile colours. }
+export function readTiles(var r: FileReader, p: Project): Result[Project, String]
+    _ := try readMarker(var r, "tiles")
+    let count := Integer(try readU16(var r)) + 1
+    p.tileWidth := Integer(try readU8(var r))
+    p.tileHeight := Integer(try readU8(var r))
+    p.tiles := try readTileList(var r, count, cellCount: p.tileWidth * p.tileHeight)
+    return Ok(p)
+
+export function readTagsAndNames(var r: FileReader, p: Project): Result[Project, String]
+    _ := try readMarker(var r, "tile tags")
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].tag := try readU8(var r)
+    _ := try readMarker(var r, "tile names")
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].name := try readZString(var r)
+    return Ok(p)
+
+export function readMap(var r: FileReader, p: Project): Result[Project, String]
+    _ := try readMarker(var r, "map")
+    p := try readMapSize(var r, p)
+    p.map := try readU16s(var r, p.mapWidth * p.mapHeight)
+    return Ok(p)
+
+{ The map of V1 to V4, a byte per cell. They have no block marker or size of their own:
+  `p.mapWidth` and `p.mapHeight` are set. }
+function readByteMap(var r: FileReader, p: Project): Result[Project, String]
+    let cells := try readU8s(var r, p.mapWidth * p.mapHeight)
+    p.map := for c in cells do UInt16(c)
+    return Ok(p)
+
+{ The attribute bytes of the chars, `MMMMCCCC`. }
+function readCharAttributes(var r: FileReader, p: Project): Result[Project, String]
+    for i := 0 to length(p.chars) - 1 do
+        let a := try readU8(var r)
+        p.chars[i].material := a shr 4
+        p.chars[i].colours[0] := a and $0F
+    return Ok(p)
+
+{ The blocks of V6 and V7, which are the same. }
+function readV7Blocks(var r: FileReader, p: Project): Result[Project, String]
+    p.chars := try readChars(var r)
+    _ := try readMarker(var r, "char attributes")
+    p := try readCharAttributes(var r, p)
+    if p.tileSystem then
+        p := try readTiles(var r, p)
+        if p.colouring = ColouringMethod.PerTile then
+            _ := try readMarker(var r, "tile colours")
+            p := try readTileColours(var r, p, mask: $FF)
+        p := try readTagsAndNames(var r, p)
+    return readMap(var r, p)
+
+{ The blocks of V8 and V9, which are the same. }
+function readV8Blocks(var r: FileReader, p: Project): Result[Project, String]
+    p.chars := try readChars(var r)
+    _ := try readMarker(var r, "char materials")
+    for i := 0 to length(p.chars) - 1 do
+        p.chars[i].material := try readU8(var r)
+    if p.colouring = ColouringMethod.PerChar then
+        _ := try readMarker(var r, "char colours")
+        for i := 0 to length(p.chars) - 1 do
+            p.chars[i].colours := try readColours(var r, p.displayMode)
+    if p.tileSystem then
+        p := try readTiles(var r, p)
+        if p.colouring = ColouringMethod.PerTile then
+            _ := try readMarker(var r, "tile colours")
+            for i := 0 to length(p.tiles) - 1 do
+                p.tiles[i].colours := try readColours(var r, p.displayMode)
+        p := try readTagsAndNames(var r, p)
+    return readMap(var r, p)
+
+{ The tiles of an expanded char set (CHAREX), whose data the file leaves out: cells 0, 1,
+  2 ... through all tiles. }
+function expandedTiles(r: FileReader, p: Project, count: Integer): Result[List[Tile], String]
+    let cellCount := p.tileWidth * p.tileHeight
+    let charCount := length(p.chars)
+    if count * cellCount <> charCount then
+        let tiles := "{count} tiles of {p.tileWidth} x {p.tileHeight}"
+        return Err(
+            located(r, "the char set is expanded, but {charCount} chars are not {tiles}"),
+        )
+    let tiles := (for t := 0 to count - 1 do Tile(
+        cells: for c := 0 to cellCount - 1 do UInt16(t * cellCount + c),
+    ))
+    return Ok(tiles)
+
+{ One byte per tile cell, with the colour (when `coloured`) in the low nibble and, when
+  `materials`, the material in the high one. They belong to the cell, not to the char: a
+  char used with another colour or material gets a copy, so that a project colours per
+  char, as the later versions do ("per tile cell" becomes "per char"). The first cell to
+  use a char keeps it. }
+function readCellAttributes(
+    var r: FileReader,
+    p: Project,
+    coloured: Boolean,
+    materials: Boolean,
+): Result[Project, String]
+    var seen: Map[CellUse, UInt16] := [:]
+    var claimed := for _ in p.chars do false
+    for t := 0 to length(p.tiles) - 1 do
+        for i := 0 to length(p.tiles[t].cells) - 1 do
+            let a := try readU8(var r)
+            let cell := p.tiles[t].cells[i]
+            let n := Integer(cell)
+            let use := CellUse(
+                cell: cell,
+                material: if materials then a shr 4 else 0,
+                colour: if coloured then a and $0F else 0,
+            )
+            if n >= length(claimed) then
+                let count := length(claimed)
+                return Err(located(r, "a tile cell uses char {n} but there are {count}"))
+            if get(seen, use) is Some(number) then
+                p.tiles[t].cells[i] := number
+            else if not claimed[n] then
+                claimed[n] := true
+                p.chars[n].material := use.material
+                if coloured then
+                    p.chars[n].colours[0] := use.colour
+                seen[use] := cell
+            else
+                if length(p.chars) >= MaxItems then
+                    return Err(located(r, "tile cells need more than 65536 chars"))
+                var copy := p.chars[n]
+                copy.material := use.material
+                if coloured then
+                    copy.colours[0] := use.colour
+                let number := UInt16(length(p.chars))
+                seen[use] := number
+                add(var p.chars, copy)
+                p.tiles[t].cells[i] := number
+    return Ok(p)
+
+{ Always has tiles, 4 x 4 and 256 at most, and chars of 8 bytes without a material. Cells
+  are bytes. The colouring is per project, per tile or per tile cell (which becomes per
+  char, as in V3 and V4). }
+function parseV1(var r: FileReader): Result[Project, String]
+    var p := try readOldColours(var r, Project(version: 1))
+    p.colouring := ColouringMethod(try readOldColouring(var r))
+    p.displayMode := try readMulticolour(var r)
+    p := try readMapSize(var r, p)
+    let charCount := Integer(try readU8(var r)) + 1
+    let tileCount := Integer(try readU8(var r)) + 1
+    _ := try readU8s(var r, 4)
+    p.tileSystem := true
+    p.tileWidth := 4
+    p.tileHeight := 4
+    p.chars := try readCharList(var r, charCount)
+    for i := 1 to tileCount do
+        let cells := try readU8s(var r, 16)
+        add(var p.tiles, Tile(cells: for c in cells do UInt16(c)))
+    if p.colouring = ColouringMethod.PerChar then
+        p := try readCellAttributes(var r, p, coloured: true, materials: false)
+    else if p.colouring = ColouringMethod.PerTile then
+        p := try readTileColours(var r, p, mask: $0F)
+    return readByteMap(var r, p)
+
+{ Always has tiles, 256 at most, square. Chars have 9 bytes, the 9th being the material.
+  The colouring is per project or per tile; as CharPad Pro, method 2 (which no CharPad
+  wrote) counts as per project. }
+function parseV2(var r: FileReader): Result[Project, String]
+    var p := try readOldColours(var r, Project(version: 2))
+    let perTile := try readOldColouring(var r) = 1
+    p.colouring := if perTile then ColouringMethod.PerTile else ColouringMethod.PerProject
+    p.displayMode := try readMulticolour(var r)
+    p := try readMapSize(var r, p)
+    let charCount := Integer(try readU16(var r)) + 1
+    let tileCount := Integer(try readU8(var r)) + 1
+    p.tileWidth := Integer(try readU8(var r))
+    p.tileHeight := p.tileWidth
+    _ := try readU16(var r)
+    if p.tileWidth = 0 then
+        return Err(located(r, "tile size 0"))
+    p.tileSystem := true
+    for i := 1 to charCount do
+        let rows := try readRows(var r)
+        add(var p.chars, CharDef(data: rows, material: try readU8(var r)))
+    p.tiles := try readTileList(var r, tileCount, cellCount: p.tileWidth * p.tileHeight)
+    if perTile then
+        { Two samples (SEUCK) have bit 4 set in some tile colours; Pro masks them. }
+        p := try readTileColours(var r, p, mask: $0F)
+    return readByteMap(var r, p)
+
+{ V3 is V4 with a different header (square tiles) and no attribute block per char. Always
+  has tiles, 256 at most. Colour and material are kept per tile cell, not per char (see
+  `readCellAttributes`). The attribute block per char is only used for chars no tile cell
+  points at, as CharPad does. }
+function parseV3V4(var r: FileReader, version: Integer): Result[Project, String]
+    var p := try readOldColours(var r, Project(version: version))
+    p.colouring := ColouringMethod(try readOldColouring(var r))
+    p.displayMode := try readMulticolour(var r)
+    if version = 3 then
+        p := try readMapSize(var r, p)
+    let charCount := Integer(try readU16(var r)) + 1
+    let tileCount := Integer(try readU8(var r)) + 1
+    p.tileWidth := Integer(try readU8(var r))
+    if version = 3 then
+        p.tileHeight := p.tileWidth
+    else
+        p.tileHeight := Integer(try readU8(var r))
+        p := try readMapSize(var r, p)
+    let expanded := try readU8(var r) = 1
+    _ := try readU8s(var r, if version = 3 then 1 else 4)
+    if p.tileWidth = 0 or p.tileHeight = 0 then
+        return Err(located(r, "tile size {p.tileWidth} x {p.tileHeight}"))
+    p.tileSystem := true
+    p.chars := try readCharList(var r, charCount)
+    if version = 4 then
+        p := try readCharAttributes(var r, p)
+    if expanded then
+        p.tiles := try expandedTiles(r, p, tileCount)
+    else
+        p.tiles := try readTileList(var r, tileCount, cellCount: p.tileWidth * p.tileHeight)
+    let perCell := p.colouring = ColouringMethod.PerChar
+    p := try readCellAttributes(var r, p, coloured: perCell, materials: true)
+    if p.colouring = ColouringMethod.PerTile then
+        p := try readTileColours(var r, p, mask: $FF)
+    return readByteMap(var r, p)
+
+{ No display modes past multicolour text, one colour per char or tile, no tags or names.
+  The tile fields mean nothing when the tile system is off. }
+function parseV5(var r: FileReader): Result[Project, String]
+    var p := try readOldColours(var r, Project(version: 5))
+    p.colouring := try readColouring(var r)
+    let flags := try readU8(var r)
+    p.tileSystem := hasBit(flags, 0)
+    let expanded := hasBit(flags, 1)
+    p.displayMode := textMode(hasBit(flags, 2))
+    let charCount := Integer(try readU16(var r)) + 1
+    let tileCount := Integer(try readU16(var r)) + 1
+    let tileWidth := Integer(try readU8(var r))
+    let tileHeight := Integer(try readU8(var r))
+    p := try readMapSize(var r, p)
+    p.chars := try readCharList(var r, charCount)
+    p := try readCharAttributes(var r, p)
+    if p.tileSystem then
+        if tileWidth = 0 or tileHeight = 0 then
+            return Err(located(r, "tile size {tileWidth} x {tileHeight}"))
+        p.tileWidth := tileWidth
+        p.tileHeight := tileHeight
+        if expanded then
+            p.tiles := try expandedTiles(r, p, tileCount)
+        else
+            p.tiles := try readTileList(var r, tileCount, cellCount: tileWidth * tileHeight)
+        if p.colouring = ColouringMethod.PerTile then
+            p := try readTileColours(var r, p, mask: $FF)
+    p.map := try readU16s(var r, p.mapWidth * p.mapHeight)
+    return Ok(p)
+
+{ As V7, but multicolour is a flag instead of a display mode (no ECM) and there is no
+  $d024. }
+function parseV6(var r: FileReader): Result[Project, String]
+    var p := try readOldColours(var r, Project(version: 6))
+    p.colouring := try readColouring(var r)
+    let flags := try readU8(var r)
+    p.displayMode := textMode(hasBit(flags, 0))
+    p.tileSystem := hasBit(flags, 1)
+    return readV7Blocks(var r, p)
+
+{ V7 has no bitmap modes: one colour per project, tile or char, kept in `colours[0]`. The
+  char attribute byte is split into material (high nibble) and colour (low nibble). }
+function parseV7(var r: FileReader): Result[Project, String]
+    var p := Project(version: 7)
+    for i := 0 to 3 do
+        p.chipColours[i] := try readU8(var r)
+    p.colours[0] := try readU8(var r)
+    p.colouring := try readColouring(var r)
+    p.displayMode := try readDisplayMode(var r, DisplayMode.EcmText)
+    p.tileSystem := hasBit(try readU8(var r), 0)
+    return readV7Blocks(var r, p)
+
+{ V8 is V9 without the flexi-grid and the key map. }
+function parseV8(var r: FileReader): Result[Project, String]
+    var p := Project(version: 8)
+    p.displayMode := try readDisplayMode(var r, DisplayMode.MulticolourBitmap)
+    p.colouring := try readColouring(var r)
+    p.tileSystem := hasBit(try readU8(var r), 0)
+    p := try readAllColours(var r, p)
+    return readV8Blocks(var r, p)
+
+function parseV9(var r: FileReader): Result[Project, String]
+    var p := Project(version: 9)
+    p.displayMode := try readDisplayMode(var r, DisplayMode.MulticolourBitmap)
+    p.colouring := try readColouring(var r)
+    let flags := try readU8(var r)
+    p.tileSystem := hasBit(flags, 0)
+    p.keyMap := flags shr 4
+    p.flexiGrid.width := try readU16(var r)
+    p.flexiGrid.height := try readU16(var r)
+    p.flexiGrid.settings := try readU8(var r)
+    p := try readAllColours(var r, p)
+    return readV8Blocks(var r, p)
+
+function parseVersion(var r: FileReader, version: Integer): Result[Project, String]
+    case version of
+        1: return parseV1(var r)
+        2: return parseV2(var r)
+        3, 4: return parseV3V4(var r, version)
+        5: return parseV5(var r)
+        6: return parseV6(var r)
+        7: return parseV7(var r)
+        { 82 is V8 from a prototype; the project is called V8 too. }
+        8, 82: return parseV8(var r)
+        9: return parseV9(var r)
+        else: return Err(located(r, "CTM version {version} is not supported yet"))
+
+export function isCtm(data: List[Byte]): Boolean
+    return length(data) >= 3 and data[0] = $43 and data[1] = $54 and data[2] = $4D
+
+{ Parses a whole .ctm file. }
+export function parseCtm(data: List[Byte]): Result[Project, String]
+    var r := FileReader(data: data)
+    if length(data) < 4 or not isCtm(data) then
+        return Err(located(r, "not a CharPad project (no CTM signature)"))
+    r.pos := 3
+    let version := Integer(try readU8(var r))
+    let p := try parseVersion(var r, version)
+    if r.pos <> length(r.data) then
+        return Err(located(r, "{length(r.data) - r.pos} bytes after the map"))
+    return Ok(p)
+
+{ ---------------------------------------------------------------- what a version holds }
+
+{ The lines for `leftOut` when a format without Petmate's extras is written: cell colours
+  that differ from what the colouring gives (the colouring stays), and the ROM charset
+  (the blank chars are written). }
+export procedure leaveOutScreen(p: Project, var leftOut: List[String])
+    var differ := 0
+    if p.tileSystem or length(p.cellColours) <> length(p.map) then
+        differ := length(p.cellColours)
+    else
+        for i := 0 to length(p.cellColours) - 1 do
+            let c := p.cellColours[i]
+            let n := Integer(p.map[i])
+            let given := case p.colouring of
+                PerProject: p.colours[0]
+                PerChar: if n < length(p.chars) then p.chars[n].colours[0] else c
+                PerTile: c
+            if given <> c then
+                inc(var differ)
+    if differ > 0 then
+        let cells := counted(differ, "map cells")
+        add(var leftOut, "colours of {cells} (only Petmate has a colour per cell)")
+    if p.screen.romChars <> "" then
+        add(
+            var leftOut,
+            "the C64 ROM charset ({p.screen.romChars} case); the chars are blank",
+        )
+
+{ What no version can write: a project that doesn't hold together. }
+function problem(p: Project): Option[String]
+    if length(p.chars) = 0 then
+        return Some("no chars")
+    if p.tileSystem then
+        if length(p.tiles) = 0 then
+            return Some("the tile system is on, but there are no tiles")
+        if p.tileWidth < 1 or p.tileHeight < 1 then
+            return Some("tile size {p.tileWidth} x {p.tileHeight} is under 1 x 1")
+        let cellCount := p.tileWidth * p.tileHeight
+        for i := 0 to length(p.tiles) - 1 do
+            let n := length(p.tiles[i].cells)
+            if n <> cellCount then
+                return Some("tile {i} has {n} cells, not {cellCount}")
+    if p.mapWidth < 0 or p.mapHeight < 0 or length(p.map) <> p.mapWidth * p.mapHeight then
+        return Some("map has {length(p.map)} cells, not {p.mapWidth} x {p.mapHeight}")
+    return None
+
+{ The top left `width` x `height` of cells that are `oldWidth` wide. }
+export function cutCells(
+    cells: List[UInt16],
+    oldWidth: Integer,
+    width: Integer,
+    height: Integer,
+): List[UInt16]
+    return (for y := 0 to height - 1 for x := 0 to width - 1 do cells[y * oldWidth + x])
+
+function withTileSize(p: Project, width, height: Integer): Project
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].cells := cutCells(
+            p.tiles[i].cells,
+            oldWidth: p.tileWidth,
+            width: width,
+            height: height,
+        )
+    p.tileWidth := width
+    p.tileHeight := height
+    return p
+
+{ The part of a tile name that fits: up to a 0 byte, and 32 chars at most. }
+export function cutName(name: List[Byte]): List[Byte]
+    var cut: List[Byte] := []
+    for b in name do
+        if b = 0 or length(cut) = 32 then
+            break
+        add(var cut, b)
+    return cut
+
+{ Drops what V6 to V9 can't hold: chars and tiles past 65536, tile cells past 255 either
+  way, map cells past 65535 either way and name chars past 32 or a 0 byte. Adds a line to
+  `leftOut` for each. }
+function fit(p: Project, var leftOut: List[String]): Project
+    if length(p.chars) > MaxItems then
+        add(var leftOut, "{counted(length(p.chars) - MaxItems, "chars")} past 65536")
+        p.chars := collect(take(iter(p.chars), MaxItems))
+    if not p.tileSystem then
+        p.tiles := []
+    if length(p.tiles) > MaxItems then
+        add(var leftOut, "{counted(length(p.tiles) - MaxItems, "tiles")} past 65536")
+        p.tiles := collect(take(iter(p.tiles), MaxItems))
+    if p.tileSystem and (p.tileWidth > 255 or p.tileHeight > 255) then
+        let size := "{p.tileWidth} x {p.tileHeight}"
+        add(var leftOut, "tile cells past 255 x 255 (the tiles are {size})")
+        p := withTileSize(p, min(p.tileWidth, 255), min(p.tileHeight, 255))
+    var cut := 0
+    for i := 0 to length(p.tiles) - 1 do
+        let name := cutName(p.tiles[i].name)
+        if length(name) < length(p.tiles[i].name) then
+            inc(var cut)
+            p.tiles[i].name := name
+    if cut > 0 then
+        let names := counted(cut, "tile names")
+        add(var leftOut, "the end of {names} (past 32 chars or a 0 byte)")
+    if p.mapWidth > 65535 or p.mapHeight > 65535 then
+        let size := "{p.mapWidth} x {p.mapHeight}"
+        add(var leftOut, "map cells past 65535 x 65535 (the map is {size})")
+        let width := min(p.mapWidth, 65535)
+        let height := min(p.mapHeight, 65535)
+        p.map := cutCells(p.map, oldWidth: p.mapWidth, width: width, height: height)
+        p.mapWidth := width
+        p.mapHeight := height
+    return p
+
+{ V1 to V7: also drops the colour and material bits above 4, which only V8 and later have,
+  the key map and the flexi-grid. Modes past `last` are refused: as another mode they
+  would be garbage. }
+function fitLow(
+    p: Project,
+    version: Integer,
+    last: DisplayMode,
+    var leftOut: List[String],
+): Result[Project, String]
+    if p.displayMode > last then
+        let modes := if p.displayMode > DisplayMode.EcmText then "bitmap modes" else "ECM mode"
+        return Err("V{version} has no {modes}")
+    p := fit(p, var leftOut)
+    var high := p.colours[0] > 15
+    for c in p.chars do
+        high := high or c.material > 15 or c.colours[0] > 15
+    for t in p.tiles do
+        high := high or t.colours[0] > 15
+    if high then
+        add(var leftOut, "colour and material bits above the low 4 (V{version} has 4)")
+    if p.keyMap <> 0 then
+        add(var leftOut, "key map {p.keyMap} (V{version} has none)")
+    if hasBit(p.flexiGrid.settings, 7) then
+        add(var leftOut, "the flexi-grid (V{version} has none)")
+    if version <= 6 and p.chipColours[3] <> 0 then
+        add(var leftOut, "$d024 (V{version} has none)")
+    if version <= 5 then
+        var tags := 0
+        var names := 0
+        for t in p.tiles do
+            if t.tag <> 0 then
+                inc(var tags)
+            if length(t.name) > 0 then
+                inc(var names)
+        if tags > 0 then
+            add(var leftOut, "{counted(tags, "tile tags")} (V{version} has none)")
+        if names > 0 then
+            add(var leftOut, "{counted(names, "tile names")} (V{version} has none)")
+    p.colours[0] := p.colours[0] and $0F
+    for i := 0 to length(p.chars) - 1 do
+        p.chars[i].material := p.chars[i].material and $0F
+        p.chars[i].colours[0] := p.chars[i].colours[0] and $0F
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].colours[0] := p.tiles[i].colours[0] and $0F
+    return Ok(p)
+
+{ V1 has 4 x 4 tiles, V2 and V3 square ones: bigger tiles are cut. }
+function fitTileSize(
+    p: Project,
+    version: Integer,
+    var leftOut: List[String],
+): Result[Project, String]
+    let side := if version = 1 then 4 else min(p.tileWidth, p.tileHeight)
+    if version = 4 or (p.tileWidth = side and p.tileHeight = side) then
+        return Ok(p)
+    let size := "{p.tileWidth} x {p.tileHeight}"
+    if side > p.tileWidth or side > p.tileHeight then
+        return Err("V{version} has 4 x 4 tiles; the project's are {size}")
+    let kind := if version = 1 then "4 x 4" else "square"
+    add(
+        var leftOut,
+        "tile cells past {side} x {side} (V{version} has {kind} tiles; the tiles are {size})",
+    )
+    return Ok(withTileSize(p, side, side))
+
+{ Also what V1 to V4 lack: a map of chars, more than 256 tiles. A tile cell whose char is
+  past the char set is refused: the cell's colour comes from it. V2 and V3 have square
+  tiles only: bigger rectangles are cut to a square. V2 has no colouring per char: the
+  colours go, and it is per project. V1 has no materials and holds 256 chars at most. }
+function fitV1ToV4(
+    p: Project,
+    version: Integer,
+    var leftOut: List[String],
+): Result[Project, String]
+    if not p.tileSystem then
+        return Err("V{version} always has tiles, and this project is a char map")
+    p := try fitLow(p, version, DisplayMode.MulticolourText, var leftOut)
+    if length(p.tiles) > 256 then
+        return Err("V{version} holds 256 tiles; the project has {length(p.tiles)}")
+    for i := 0 to length(p.map) - 1 do
+        if p.map[i] > 255 then
+            return Err("V{version} holds tiles 0 to 255; map cell {i} uses tile {p.map[i]}")
+    p := try fitTileSize(p, version, var leftOut)
+    if version = 1 then
+        var materials := 0
+        for c in p.chars do
+            if c.material <> 0 then
+                inc(var materials)
+        if materials > 0 then
+            add(var leftOut, "{counted(materials, "char materials")} (V1 has none)")
+    if version = 2 and p.colouring = ColouringMethod.PerChar then
+        add(var leftOut, "the colours of the chars (V2 has per project and per tile)")
+        p.colouring := ColouringMethod.PerProject
+    for i := 0 to length(p.tiles) - 1 do
+        for c in p.tiles[i].cells do
+            if Integer(c) >= length(p.chars) then
+                return Err("tile {i} uses char {c} but there are {length(p.chars)}")
+    return Ok(p)
+
+{ Also drops the key map and the flexi-grid, which V8 has none of. }
+function fitV8(p: Project, var leftOut: List[String]): Project
+    p := fit(p, var leftOut)
+    if p.keyMap <> 0 then
+        add(var leftOut, "key map {p.keyMap} (V8 has none)")
+    if hasBit(p.flexiGrid.settings, 7) then
+        add(var leftOut, "the flexi-grid (V8 has none)")
+    p.keyMap := 0
+    p.flexiGrid := FlexiGrid()
+    return p
+
+{ Also drops key maps above 15, which don't fit in their 4 bits. }
+function fitV9(p: Project, var leftOut: List[String]): Project
+    p := fit(p, var leftOut)
+    if p.keyMap > 15 then
+        add(var leftOut, "key map {p.keyMap} (V9 holds 0-15)")
+        p.keyMap := 0
+    return p
+
+{ ------------------------------------------------------------------------ writing }
+
+function ctmWriter(version: Integer): FileWriter
+    return FileWriter(data: [$43, $54, $4D, Byte(version)])
+
+export procedure writeMarker(var w: FileWriter)
+    writeU8(var w, $DA)
+    writeU8(var w, Byte($B0 + w.blocks))
+    inc(var w.blocks)
+
+procedure writeColours(var w: FileWriter, c: Colours, mode: DisplayMode)
+    case colourCount(mode) of
+        1:
+            writeU8(var w, c[0])
+        2:
+            writeU8(var w, c[1])
+            writeU8(var w, c[2])
+        else:
+            for b in c do
+                writeU8(var w, b)
+
+procedure writeRows(var w: FileWriter, chars: List[CharDef])
+    for c in chars do
+        for b in c.data do
+            writeU8(var w, b)
+
+procedure writeCharAttributes(var w: FileWriter, p: Project)
+    for c in p.chars do
+        writeU8(var w, (c.material shl 4) or c.colours[0])
+
+procedure writeCells(var w: FileWriter, p: Project)
+    for t in p.tiles do
+        writeU16s(var w, t.cells)
+
+procedure writeTileColours(var w: FileWriter, p: Project)
+    for t in p.tiles do
+        writeU8(var w, t.colours[0])
+
+procedure writeMapSize(var w: FileWriter, p: Project)
+    writeU16(var w, p.mapWidth)
+    writeU16(var w, p.mapHeight)
+
+{ The map of V1 to V4; `fitV1ToV4` made sure its cells are bytes. }
+procedure writeByteMap(var w: FileWriter, p: Project)
+    for c in p.map do
+        writeU8(var w, Byte(c))
+
+{ What follows the version in V1 to V6: three chip colours, the project's colour and the
+  colouring. }
+procedure writeOldColours(var w: FileWriter, p: Project)
+    for i := 0 to 2 do
+        writeU8(var w, p.chipColours[i])
+    writeU8(var w, p.colours[0])
+    writeU8(var w, Byte(Integer(p.colouring)))
+
+function isMulticolourText(p: Project): Boolean
+    return p.displayMode = DisplayMode.MulticolourText
+
+export procedure writeChars(var w: FileWriter, p: Project)
+    writeMarker(var w)
+    writeU16(var w, length(p.chars) - 1)
+    writeRows(var w, p.chars)
+
+{ The tile block up to, not including, the tile colours. }
+export procedure writeTiles(var w: FileWriter, p: Project)
+    writeMarker(var w)
+    writeU16(var w, length(p.tiles) - 1)
+    writeU8(var w, Byte(p.tileWidth))
+    writeU8(var w, Byte(p.tileHeight))
+    writeCells(var w, p)
+
+export procedure writeTagsAndNames(var w: FileWriter, p: Project)
+    writeMarker(var w)
+    for t in p.tiles do
+        writeU8(var w, t.tag)
+    writeMarker(var w)
+    for t in p.tiles do
+        writeZString(var w, t.name)
+
+export procedure writeMap(var w: FileWriter, p: Project)
+    writeMarker(var w)
+    writeMapSize(var w, p)
+    writeU16s(var w, p.map)
+
+{ Colouring per char becomes a colour per tile cell. The chars past 256, which a V1 file
+  read by us holds when a char has cells of several colours, go back to the first char
+  with the same shape. }
+function formatV1(p: Project): Result[List[Byte], String]
+    let charCount := min(length(p.chars), 256)
+    var first: Map[List[Byte], UInt16] := [:]
+    for i := 0 to charCount - 1 do
+        let rows := collect(iter(p.chars[i].data))
+        if not (rows in first) then
+            first[rows] := UInt16(i)
+    var w := ctmWriter(1)
+    writeOldColours(var w, p)
+    writeU8(var w, flagBit(isMulticolourText(p), bit: 0))
+    writeMapSize(var w, p)
+    writeU8(var w, Byte(charCount - 1))
+    writeU8(var w, Byte(length(p.tiles) - 1))
+    writeU8s(var w, [0, 0, 0, 0])
+    writeRows(var w, collect(take(iter(p.chars), charCount)))
+    for t in p.tiles do
+        for c in t.cells do
+            if Integer(c) < charCount then
+                writeU8(var w, Byte(c))
+            else if get(first, collect(iter(p.chars[Integer(c)].data))) is Some(n) then
+                writeU8(var w, Byte(n))
+            else
+                let holds := "V1 holds 256 chars; the project has {length(p.chars)}"
+                return Err("{holds} and tile cells use more than 256 shapes")
+    case p.colouring of
+        PerChar:
+            for t in p.tiles do
+                for c in t.cells do
+                    writeU8(var w, p.chars[Integer(c)].colours[0])
+        PerTile: writeTileColours(var w, p)
+        PerProject: pass
+    writeByteMap(var w, p)
+    return Ok(w.data)
+
+function formatV2(p: Project): List[Byte]
+    var w := ctmWriter(2)
+    writeOldColours(var w, p)
+    writeU8(var w, flagBit(isMulticolourText(p), bit: 0))
+    writeMapSize(var w, p)
+    writeU16(var w, length(p.chars) - 1)
+    writeU8(var w, Byte(length(p.tiles) - 1))
+    writeU8(var w, Byte(p.tileWidth))
+    writeU16(var w, 0)
+    for c in p.chars do
+        for b in c.data do
+            writeU8(var w, b)
+        writeU8(var w, c.material)
+    writeCells(var w, p)
+    if p.colouring = ColouringMethod.PerTile then
+        writeTileColours(var w, p)
+    writeByteMap(var w, p)
+    return w.data
+
+{ V3 has a different header, and no attribute block per char. }
+function formatV3V4(p: Project, version: Integer): List[Byte]
+    var w := ctmWriter(version)
+    writeOldColours(var w, p)
+    writeU8(var w, flagBit(isMulticolourText(p), bit: 0))
+    if version = 3 then
+        writeMapSize(var w, p)
+    writeU16(var w, length(p.chars) - 1)
+    writeU8(var w, Byte(length(p.tiles) - 1))
+    writeU8(var w, Byte(p.tileWidth))
+    if version = 3 then
+        writeU8s(var w, [0, 0])
+        writeRows(var w, p.chars)
+    else
+        writeU8(var w, Byte(p.tileHeight))
+        writeMapSize(var w, p)
+        writeU8s(var w, [0, 0, 0, 0, 0])
+        writeRows(var w, p.chars)
+        writeCharAttributes(var w, p)
+    writeCells(var w, p)
+    let perChar := p.colouring = ColouringMethod.PerChar
+    for t in p.tiles do
+        for n in t.cells do
+            let c := p.chars[Integer(n)]
+            writeU8(var w, (c.material shl 4) or (if perChar then c.colours[0] else 0))
+    if p.colouring = ColouringMethod.PerTile then
+        writeTileColours(var w, p)
+    writeByteMap(var w, p)
+    return w.data
+
+{ The tile data is always written, never left out as CHAREX. }
+function formatV5(p: Project): List[Byte]
+    var w := ctmWriter(5)
+    writeOldColours(var w, p)
+    writeU8(var w, flagBit(p.tileSystem, bit: 0) or flagBit(isMulticolourText(p), bit: 2))
+    writeU16(var w, length(p.chars) - 1)
+    if p.tileSystem then
+        writeU16(var w, length(p.tiles) - 1)
+        writeU8(var w, Byte(p.tileWidth))
+        writeU8(var w, Byte(p.tileHeight))
+    else
+        writeU8s(var w, [0, 0, 0, 0])  { as CharPad 2.x writes them }
+    writeMapSize(var w, p)
+    writeRows(var w, p.chars)
+    writeCharAttributes(var w, p)
+    if p.tileSystem then
+        writeCells(var w, p)
+        if p.colouring = ColouringMethod.PerTile then
+            writeTileColours(var w, p)
+    writeU16s(var w, p.map)
+    return w.data
+
+{ The blocks of V6 and V7, which are the same. }
+procedure writeV7Blocks(var w: FileWriter, p: Project)
+    writeChars(var w, p)
+    writeMarker(var w)
+    writeCharAttributes(var w, p)
+    if p.tileSystem then
+        writeTiles(var w, p)
+        if p.colouring = ColouringMethod.PerTile then
+            writeMarker(var w)
+            writeTileColours(var w, p)
+        writeTagsAndNames(var w, p)
+    writeMap(var w, p)
+
+function formatV6(p: Project): List[Byte]
+    var w := ctmWriter(6)
+    writeOldColours(var w, p)
+    writeU8(var w, flagBit(isMulticolourText(p), bit: 0) or flagBit(p.tileSystem, bit: 1))
+    writeV7Blocks(var w, p)
+    return w.data
+
+function formatV7(p: Project): List[Byte]
+    var w := ctmWriter(7)
+    for c in p.chipColours do
+        writeU8(var w, c)
+    writeU8(var w, p.colours[0])
+    writeU8(var w, Byte(Integer(p.colouring)))
+    writeU8(var w, Byte(Integer(p.displayMode)))
+    writeU8(var w, flagBit(p.tileSystem, bit: 0))
+    writeV7Blocks(var w, p)
+    return w.data
+
+{ V8, and V9, which adds a key map and the flexi-grid. The blocks are the same. }
+function formatV8V9(p: Project, version: Integer): List[Byte]
+    var w := ctmWriter(version)
+    writeU8(var w, Byte(Integer(p.displayMode)))
+    writeU8(var w, Byte(Integer(p.colouring)))
+    writeU8(var w, (p.keyMap shl 4) or flagBit(p.tileSystem, bit: 0))
+    if version = 9 then
+        writeU16(var w, Integer(p.flexiGrid.width))
+        writeU16(var w, Integer(p.flexiGrid.height))
+        writeU8(var w, p.flexiGrid.settings)
+    for c in p.chipColours do
+        writeU8(var w, c)
+    for c in p.colours do
+        writeU8(var w, c)
+    writeChars(var w, p)
+    writeMarker(var w)
+    for c in p.chars do
+        writeU8(var w, c.material)
+    if p.colouring = ColouringMethod.PerChar then
+        writeMarker(var w)
+        for c in p.chars do
+            writeColours(var w, c.colours, p.displayMode)
+    if p.tileSystem then
+        writeTiles(var w, p)
+        if p.colouring = ColouringMethod.PerTile then
+            writeMarker(var w)
+            for t in p.tiles do
+                writeColours(var w, t.colours, p.displayMode)
+        writeTagsAndNames(var w, p)
+    writeMap(var w, p)
+    return w.data
+
+{ Formats `p` as a .ctm file of version 1 to 9. What the version can't hold is left out
+  (see `fit` and the functions named after it), with a line in `leftOut` for each, and so
+  are the colour bytes a display mode doesn't use (e.g. colour RAM in hires bitmap, screen
+  colours in text modes), without a line. An `Err` for other versions, for projects that
+  don't hold together, such as one without chars, and for what would be garbage in the
+  version: bitmap modes in V1 to V7, ECM in V1 to V6, char maps and more than 256 tiles in
+  V1 to V4, and tiles smaller than 4 x 4 and more than 256 chars in V1. }
+export function toCtm(
+    p: Project,
+    version: Integer,
+    var leftOut: List[String],
+): Result[List[Byte], String]
+    if problem(p) is Some(message) then
+        return Err(message)
+    if p.ted then
+        return Err(
+            "the project has TED colours (CharPad C16); convert them with toC64 first",
+        )
+    if version < 1 or version > 9 then
+        return Err("writing CTM version {version} is not supported yet")
+    if length(p.triggers) > 0 then
+        add(var leftOut, "the trigger map (no CTM has one)")
+    leaveOutScreen(p, var leftOut)
+    let multicolour := DisplayMode.MulticolourText
+    case version of
+        1: return formatV1(try fitV1ToV4(p, 1, var leftOut))
+        2: return Ok(formatV2(try fitV1ToV4(p, 2, var leftOut)))
+        3, 4: return Ok(formatV3V4(try fitV1ToV4(p, version, var leftOut), version))
+        5: return Ok(formatV5(try fitLow(p, 5, multicolour, var leftOut)))
+        6: return Ok(formatV6(try fitLow(p, 6, multicolour, var leftOut)))
+        7: return Ok(formatV7(try fitLow(p, 7, DisplayMode.EcmText, var leftOut)))
+        8: return Ok(formatV8V9(fitV8(p, var leftOut), version))
+        else: return Ok(formatV8V9(fitV9(p, var leftOut), version))
+
+{ ---------------------------------------------------------------- expanding the tiles }
+
+{ The colours that `mode` uses; the others are 0. }
+function usedColours(c: Colours, mode: DisplayMode): Colours
+    case colourCount(mode) of
+        1:
+            c[1] := 0
+            c[2] := 0
+        2:
+            c[0] := 0
+        else: pass
+    return c
+
+{ A number of its own for char `n` in the colours `c`. }
+function copyKey(n: Integer, c: Colours): Integer
+    return (n shl 24) or (Integer(c[0]) shl 16) or (Integer(c[1]) shl 8) or Integer(c[2])
+
+{ `p` with its tile map turned into a char map and the tile system off. With per tile
+  colouring the colours move to the chars: a char used in tiles of different colours gets a
+  copy per colour, and the colouring becomes per char. Tile tags and names are lost. An
+  `Err` when a tile or char number is out of range. }
+export function withoutTiles(p: Project): Result[Project, String]
+    if not p.tileSystem then
+        return Ok(p)
+    let perTile := p.colouring = ColouringMethod.PerTile
+    let originals := p.chars
+    var coloured := for _ in p.chars do false
+    { The number of the copy of a char in other colours, by `copyKey`. }
+    var copies: Map[Integer, Integer] := [:]
+    let wide := p.mapWidth * p.tileWidth
+    var cells: List[UInt16] := for i := 1 to wide * p.mapHeight * p.tileHeight do 0
+    for my := 0 to p.mapHeight - 1 do
+        for mx := 0 to p.mapWidth - 1 do
+            let n := Integer(p.map[my * p.mapWidth + mx])
+            if n >= length(p.tiles) then
+                let count := length(p.tiles)
+                return Err("map cell {mx},{my} uses tile {n} but there are {count}")
+            let tile := p.tiles[n]
+            let c := usedColours(tile.colours, p.displayMode)
+            for i := 0 to p.tileWidth * p.tileHeight - 1 do
+                var number := Integer(tile.cells[i])
+                if number >= length(originals) then
+                    let count := length(originals)
+                    return Err("tile {n} uses char {number} but there are {count}")
+                if perTile then
+                    if not coloured[number] then
+                        coloured[number] := true
+                        p.chars[number].colours := c
+                    else if usedColours(p.chars[number].colours, p.displayMode) <> c then
+                        let original := number
+                        let key := copyKey(original, c)
+                        var found := getOr(get(copies, key), -1)
+                        if found < 0 then
+                            found := length(p.chars)
+                            if found > $FFFF then
+                                return Err("expanding the tiles needs more than 65536 chars")
+                            var copy := originals[original]
+                            copy.colours := c
+                            add(var p.chars, copy)
+                            copies[key] := found
+                        number := found
+                let y := my * p.tileHeight + i div p.tileWidth
+                cells[y * wide + mx * p.tileWidth + i mod p.tileWidth] := UInt16(number)
+    if perTile then
+        p.colouring := ColouringMethod.PerChar
+    if not hasBit(p.flexiGrid.settings, 5) then
+        let width := Integer(p.flexiGrid.width) * p.tileWidth
+        let height := Integer(p.flexiGrid.height) * p.tileHeight
+        if width > $FFFF or height > $FFFF then
+            return Err("the flexi-grid is too big in chars")
+        p.flexiGrid.width := UInt16(width)
+        p.flexiGrid.height := UInt16(height)
+    p.map := cells
+    p.mapWidth := wide
+    p.mapHeight := p.mapHeight * p.tileHeight
+    p.tileSystem := false
+    p.tiles := []
+    p.tileWidth := 0
+    p.tileHeight := 0
+    return Ok(p)

@@ -1,0 +1,363 @@
+unit RawBin
+
+{ Raw binary parts of a project, as CharPad and SpritePad export them. Layouts are
+  described in docs/import-export.md, part names in docs/cli.md. }
+
+uses Ctm, Spd, Strings
+
+type
+    { How map and tile cells are written: a byte, 12 or 16 bits in two files, or words. }
+    export CellFormat = (Bits8, Bits12, Bits16, Word)
+
+    { What the 64th byte of a sprite is. }
+    export SpriteAttribStyle = (SpritePad, Seuck, Blank)
+
+    export Area = record
+        export x: Integer
+        export y: Integer
+        export width: Integer
+        export height: Integer
+
+    { How the flexi-grid cuts the map: `across` x `down` sub-maps of `width` x `height`
+      map cells. }
+    export SubMaps = record
+        export width: Integer
+        export height: Integer
+        export across: Integer
+        export down: Integer
+
+    export BinOptions = record
+        export cells: CellFormat := CellFormat.Bits8
+        { Only this part of the map. }
+        export area: Option[Area] := None
+        export spriteAttribs: SpriteAttribStyle := SpriteAttribStyle.SpritePad
+
+const
+    export CellFormatNames = ["8", "12", "16", "word"]
+    export SpriteAttribNames = ["spritepad", "seuck", "blank"]
+
+    export CtmParts = [
+        "chars", "char-attribs", "char-attribs-l2", "char-materials", "tiles", "tiles-lo",
+        "tiles-hi", "tile-attribs", "tile-attribs-l2", "tile-tags", "map", "map-lo", "map-hi",
+        "submaps", "submaps-lo", "submaps-hi", "colour-map", "triggers",
+    ]
+
+    export SpdParts = [
+        "sprites",
+        "sprite-attribs",
+        "tiles",
+        "tiles-lo",
+        "tiles-hi",
+        "tile-attribs",
+        "tile-tags",
+        "sprite-anims",
+        "tile-anims",
+    ]
+
+{ As `--cells` names it. }
+export function cellFormatName(f: CellFormat): String
+    return CellFormatNames[Integer(f)]
+
+{ Whether `f` writes a low and a high file. }
+export function isSplit(f: CellFormat): Boolean
+    return f = CellFormat.Bits12 or f = CellFormat.Bits16
+
+{ `values` as bytes. `part` is the name asked for: `what`, or `what` with `-lo` or `-hi`. }
+export function cellBytes(
+    values: List[UInt16],
+    what: String,
+    part: String,
+    o: BinOptions,
+): Result[List[Byte], String]
+    let format := cellFormatName(o.cells)
+    if isSplit(o.cells) and part = what then
+        return Err("--cells {format} writes two files: use {what}-lo and {what}-hi")
+    if not isSplit(o.cells) and part <> what then
+        return Err("--cells {format} writes one file: use {what}, not {part}")
+    let last := case o.cells of
+        Bits8: $FF
+        Bits12: $FFF
+        Bits16, Word: $FFFF
+    for v in values do
+        if Integer(v) > last then
+            let hint := "use a wider --cells"
+            return Err("{what}: {v} doesn't fit in {format}-bit cells; {hint}")
+    case o.cells of
+        Bits8:
+            return Ok(for v in values do Byte(v))
+        Word:
+            var data: List[Byte] := []
+            for v in values do
+                add(var data, Byte(v and $FF))
+                add(var data, Byte(v shr 8))
+            return Ok(data)
+        else:
+            if endsWith(part, suffix: "-lo") then
+                return Ok(for v in values do Byte(v and $FF))
+            if o.cells = CellFormat.Bits16 then
+                return Ok(for v in values do Byte(v shr 8))
+            { Two cells per byte: the even one in the high nibble. }
+            var data: List[Byte] := []
+            for i := 0 to length(values) - 1 do
+                let n := Byte((values[i] shr 8) and $0F)
+                if i mod 2 = 0 then
+                    add(var data, n shl 4)
+                else
+                    let at := length(data) - 1
+                    data[at] := data[at] or n
+            return Ok(data)
+
+{ `o.area`, or the whole map; an error when it isn't inside the map. }
+export function checkedArea(width, height: Integer, o: BinOptions): Result[Area, String]
+    if o.area is Some(a) then
+        if (
+            a.width < 1
+            or a.height < 1
+            or a.x < 0
+            or a.y < 0
+            or a.x + a.width > width
+            or a.y + a.height > height
+        ) then
+            let area := "{a.x},{a.y},{a.width},{a.height}"
+            return Err("--area {area} is not inside the {width} x {height} map")
+        return Ok(a)
+    return Ok(Area(x: 0, y: 0, width: width, height: height))
+
+{ The cells of `a` in a map `width` wide. }
+export function areaCells(map: List[UInt16], width: Integer, a: Area): List[UInt16]
+    return (
+        for y := a.y to a.y + a.height - 1
+        for x := a.x to a.x + a.width - 1
+        do map[y * width + x]
+    )
+
+function mapCells(p: Project, map: List[UInt16], o: BinOptions): Result[List[UInt16], String]
+    let a := try checkedArea(p.mapWidth, p.mapHeight, o)
+    return Ok(areaCells(map, width: p.mapWidth, a: a))
+
+{ How the flexi-grid cuts the whole map: whole cells only, row by row. As in CharPad Pro,
+  the grid needn't be switched on, only sized. }
+export function subMaps(p: Project): Result[SubMaps, String]
+    if p.tileSystem and hasBit(p.flexiGrid.settings, 5) then
+        return Err("the flexi-grid is measured in chars; sub-maps need it in map cells")
+    let width := Integer(p.flexiGrid.width)
+    let height := Integer(p.flexiGrid.height)
+    if width = 0 or height = 0 then
+        return Err("the project's flexi-grid has no size; use --set flexi-grid=W,H")
+    let across := p.mapWidth div width
+    let down := p.mapHeight div height
+    if across = 0 or down = 0 then
+        let size := "{p.mapWidth} x {p.mapHeight}"
+        return Err("the flexi-grid cell ({width} x {height}) is bigger than the {size} map")
+    return Ok(SubMaps(width: width, height: height, across: across, down: down))
+
+function subMapCells(p: Project, s: SubMaps, y: Integer, x: Integer): List[UInt16]
+    let area := Area(x: x * s.width, y: y * s.height, width: s.width, height: s.height)
+    return areaCells(p.map, width: p.mapWidth, a: area)
+
+function needsWholeMap(o: BinOptions): Result[Integer, String]
+    return if isSome(o.area) then Err("--area is for map, not submaps") else Ok(0)
+
+{ One sub-map, `part` being `submaps`, `submaps-lo` or `submaps-hi`. }
+export function binSubMap(
+    p: Project,
+    y: Integer,
+    x: Integer,
+    part: String,
+    o: BinOptions := BinOptions(),
+): Result[List[Byte], String]
+    _ := try needsWholeMap(o)
+    let s := try subMaps(p)
+    if y < 0 or y >= s.down or x < 0 or x >= s.across then
+        return Err("there is no sub-map {y},{x}")
+    return cellBytes(subMapCells(p, s, y, x: x), "submaps", part: part, o: o)
+
+export function isBitmap(p: Project): Boolean
+    return p.displayMode >= DisplayMode.HiresBitmap
+
+{ The colour RAM byte; for a CharPad C16 project (TED colours) CharPad C16's L1 byte: the
+  colour (luma and chroma) in the text modes, the two lumas in the bitmap modes (pen 10/0
+  high, 01/1 low). }
+function layer1(c: Colours, p: Project, colouring: ColouringMethod): Byte
+    if p.colouring <> colouring then
+        return 0
+    if p.ted then
+        if isBitmap(p) then
+            return (((c[1] shr 4) and 7) shl 4) or ((c[2] shr 4) and 7)
+        return c[0] and $7F
+    return if p.displayMode = DisplayMode.HiresBitmap then 0 else c[0] and $0F
+
+{ The screen RAM byte; on the C16 the two chromas (pen 01/1 high, 10/0 low). }
+function layer2(c: Colours, p: Project, colouring: ColouringMethod): Byte
+    if p.colouring <> colouring or not isBitmap(p) then
+        return 0
+    return (c[1] and $0F) or ((c[2] and $0F) shl 4)
+
+{ The map's width in chars: tiles expanded. }
+export function charsWide(p: Project): Integer
+    return p.mapWidth * (if p.tileSystem then p.tileWidth else 1)
+
+export function charsHigh(p: Project): Integer
+    return p.mapHeight * (if p.tileSystem then p.tileHeight else 1)
+
+{ The colour matrix colour of every char cell of the map, row by row, as CharPad Pro's
+  ColourMap: 0 for a char (or tile) number that isn't in the set. With `o.area` (in map
+  cells, as for `map`) only the chars of those cells; Pro has no such export. A char map
+  with a colour per cell (Petmate) gives those colours. }
+function colourMap(p: Project, o: BinOptions): Result[List[Byte], String]
+    let cells := length(p.cellColours)
+    if not p.tileSystem and cells > 0 and cells = length(p.map) then
+        let colours := for c in p.cellColours do UInt16(c and $0F)
+        return Ok(for c in try mapCells(p, colours, o) do Byte(c))
+    if p.colouring = ColouringMethod.PerTile and not p.tileSystem then
+        return Err("the colouring is per tile, but the project has no tiles")
+    let a := try checkedArea(p.mapWidth, p.mapHeight, o)
+    let width := if p.tileSystem then p.tileWidth else 1
+    let height := if p.tileSystem then p.tileHeight else 1
+    let colours := (
+        for y := a.y * height to (a.y + a.height) * height - 1
+        for x := a.x * width to (a.x + a.width) * width - 1
+        do colourAt(p, x, y)
+    )
+    return Ok(colours)
+
+{ The colour of the char cell `x`, `y` of the map. }
+function colourAt(p: Project, x, y: Integer): Byte
+    let mask: Byte := if p.ted then $7F else $0F
+    if not p.tileSystem then
+        let ch := Integer(p.map[y * p.mapWidth + x])
+        if ch >= length(p.chars) then
+            return 0
+        let perChar := p.colouring = ColouringMethod.PerChar
+        return (if perChar then p.chars[ch].colours[0] else p.colours[0]) and mask
+    let n := Integer(p.map[(y div p.tileHeight) * p.mapWidth + x div p.tileWidth])
+    if n >= length(p.tiles) then
+        return 0
+    let cell := (y mod p.tileHeight) * p.tileWidth + x mod p.tileWidth
+    let ch := Integer(p.tiles[n].cells[cell])
+    if ch >= length(p.chars) then
+        return 0
+    let c := case p.colouring of
+        PerProject: p.colours[0]
+        PerTile: p.tiles[n].colours[0]
+        PerChar: p.chars[ch].colours[0]
+    return c and mask
+
+function needsBitmap(p: Project, part: String): Result[Integer, String]
+    return if isBitmap(p) then Ok(0) else Err("{part} is only there in bitmap modes")
+
+function needsTiles(tileSystem: Boolean): Result[Integer, String]
+    return if tileSystem then Ok(0) else Err("the project has no tiles")
+
+{ A TED colour takes 7 bits, so the material has no room: see char-materials. }
+function charAttributes(p: Project): List[Byte]
+    return (
+        for c in p.chars
+        do (if p.ted then 0 else c.material shl 4)
+        or layer1(c.colours, p, ColouringMethod.PerChar)
+    )
+
+{ One CharPad part, `part` one of `CtmParts`. }
+export function binPart(
+    p: Project,
+    part: String,
+    o: BinOptions := BinOptions(),
+): Result[List[Byte], String]
+    if startsWith(part, prefix: "tile") then
+        _ := try needsTiles(p.tileSystem)
+    case part of
+        "chars":
+            return Ok(
+                (for c in p.chars for b in c.data do b),
+            )
+        "char-attribs":
+            return Ok(charAttributes(p))
+        "char-attribs-l2":
+            _ := try needsBitmap(p, part)
+            return Ok(for c in p.chars do layer2(c.colours, p, ColouringMethod.PerChar))
+        "char-materials":
+            return Ok(for c in p.chars do c.material)
+        "tiles", "tiles-lo", "tiles-hi":
+            let all := (for t in p.tiles for c in t.cells do c)
+            return cellBytes(all, "tiles", part: part, o: o)
+        "tile-attribs":
+            return Ok(for t in p.tiles do layer1(t.colours, p, ColouringMethod.PerTile))
+        "tile-attribs-l2":
+            _ := try needsBitmap(p, part)
+            return Ok(for t in p.tiles do layer2(t.colours, p, ColouringMethod.PerTile))
+        "tile-tags":
+            return Ok(for t in p.tiles do t.tag)
+        "map", "map-lo", "map-hi":
+            return cellBytes(try mapCells(p, p.map, o), "map", part: part, o: o)
+        "submaps", "submaps-lo", "submaps-hi":
+            _ := try needsWholeMap(o)
+            let s := try subMaps(p)
+            let all := (
+                for y := 0 to s.down - 1
+                for x := 0 to s.across - 1
+                for c in subMapCells(p, s, y, x: x)
+                do c
+            )
+            return cellBytes(all, "submaps", part: part, o: o)
+        "colour-map":
+            return colourMap(p, o)
+        "triggers":
+            if length(p.triggers) = 0 then
+                let only := "only Tilemedo projects have one"
+                return Err("the project has no trigger map ({only})")
+            if length(p.triggers) <> length(p.map) then
+                return Err("the trigger map doesn't match the map")
+            let triggers := for t in p.triggers do UInt16(t)
+            return Ok(for c in try mapCells(p, triggers, o) do Byte(c))
+        else:
+            return Err("a CharPad project has no part {part}")
+
+{ Four lists: first frames, last frames, timers, attributes. }
+function animBytes(anims: List[Animation], o: BinOptions): Result[List[Byte], String]
+    if isSplit(o.cells) then
+        return Err("animation frames are written with --cells 8 or word")
+    let what := "animation frames"
+    let first := try cellBytes(for a in anims do a.first, what, part: what, o: o)
+    let last := try cellBytes(for a in anims do a.last, what, part: what, o: o)
+    let timers := for a in anims do a.timer
+    let attributes := for a in anims do a.attributes
+    return Ok(concat(concat(first, last), concat(timers, attributes)))
+
+{ The 64th byte of `s`. }
+export function attributeByte(s: Sprite, style: SpriteAttribStyle): Byte
+    return case style of
+        SpritePad: s.attributes
+        Seuck: colour(s) or (if isMulticolour(s) then $10 else 0)
+        Blank: 0
+
+{ One SpritePad part, `part` one of `SpdParts`. }
+export function binPart(
+    p: SpriteProject,
+    part: String,
+    o: BinOptions := BinOptions(),
+): Result[List[Byte], String]
+    if startsWith(part, prefix: "tile") then
+        _ := try needsTiles(p.tileSystem)
+    case part of
+        "sprites":
+            var data: List[Byte] := []
+            for s in p.sprites do
+                for b in s.data do
+                    add(var data, b)
+                add(var data, attributeByte(s, o.spriteAttribs))
+            return Ok(data)
+        "sprite-attribs":
+            return Ok(for s in p.sprites do s.attributes)
+        "tiles", "tiles-lo", "tiles-hi":
+            let all := (for t in p.tiles for c in t.cells do c)
+            return cellBytes(all, "tiles", part: part, o: o)
+        "tile-attribs":
+            return Ok(for t in p.tiles do t.attributes and $10)
+        "tile-tags":
+            return Ok(for t in p.tiles do t.tag)
+        "sprite-anims":
+            return animBytes(p.spriteAnims, o)
+        "tile-anims":
+            return animBytes(p.tileAnims, o)
+        else:
+            return Err("a SpritePad project has no part {part}")

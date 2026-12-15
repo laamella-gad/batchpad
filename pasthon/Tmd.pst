@@ -1,0 +1,180 @@
+unit Tmd
+
+{ Tilemedo (`.tmd`) projects, read and written as CharPad projects. The layout is in
+  docs/charpad.md under "Tilemedo".
+
+  Tilemedo is a 4 x 4 tile editor for C64 text modes: chars with one colour each (per char
+  colouring), tiles and a map of byte-sized numbers, and an optional trigger map (a byte per
+  map cell), kept in `Project.triggers`. }
+
+uses Binio, Ctm, Ctt, RawBin, Strings
+
+function storedLength(data: List[Byte]): Integer
+    var n := 0
+    for i := 3 downto 0 do
+        n := (n shl 8) or Integer(data[i])
+    return n
+
+{ A Tilemedo project starts with its own length, and has a mode of 0 or 1. }
+export function isTmd(data: List[Byte]): Boolean
+    return length(data) >= 18 and storedLength(data) = length(data) and data[4] <= 1
+
+export function parseTmd(data: List[Byte]): Result[Project, String]
+    let size := length(data)
+    if size < 8 then
+        return Err("not a Tilemedo project: too short")
+    let stored := storedLength(data)
+    if stored <> size then
+        return Err("not a Tilemedo project: it says it is {stored} bytes, but it is {size}")
+    var r := FileReader(data: data, pos: 4)
+    let mode := try readU8(var r)
+    if mode > 1 then
+        return Err("unknown Tilemedo mode {mode}")
+    var p := Project(colouring: ColouringMethod.PerChar, tileSystem: true)
+    p.displayMode := if mode = 1 then DisplayMode.HiresText else DisplayMode.MulticolourText
+    for i := 0 to 2 do
+        p.chipColours[i] := try readU8(var r) and $0F
+    let charCount := Integer(try readU16(var r))
+    p.chars := try readCharList(var r, charCount)
+    for i := 0 to charCount - 1 do
+        p.chars[i].colours[0] := try readU8(var r) and $0F
+    p.tileWidth := Integer(try readU8(var r))
+    p.tileHeight := Integer(try readU8(var r))
+    let tileCount := Integer(try readU16(var r))
+    for i := 1 to tileCount do
+        let cells := try readU8s(var r, p.tileWidth * p.tileHeight)
+        add(var p.tiles, Tile(cells: for c in cells do UInt16(c)))
+    p := try readMapSize(var r, p)
+    let cells := try readU8s(var r, p.mapWidth * p.mapHeight)
+    p.map := for c in cells do UInt16(c)
+    let left := size - r.pos
+    let cellCount := length(p.map)
+    if left >= cellCount and cellCount > 0 then
+        p.triggers := try readU8s(var r, cellCount)
+    else if left > 0 then
+        let expected := "not a trigger map of {cellCount}"
+        return Err("Tilemedo project has {left} bytes after the map, {expected}")
+    return Ok(p)
+
+{ Why `p` can't be written as a Tilemedo project. }
+function problem(p: Project): Option[String]
+    if p.ted then
+        return Some(
+            "the project has TED colours (CharPad C16); convert them with toC64 first",
+        )
+    if isBitmap(p) then
+        return Some("Tilemedo has no bitmap modes")
+    if length(p.chars) = 0 then
+        return Some("no chars")
+    if not p.tileSystem or length(p.tiles) = 0 then
+        return Some("Tilemedo needs tiles; this project has a char map")
+    if badTileSize(p) is Some(message) then
+        return Some(message)
+    return badMapSize(p)
+
+{ The lines for what Tilemedo has no room for, whatever the numbers used. }
+procedure leaveOutExtras(p: Project, var leftOut: List[String])
+    if p.displayMode = DisplayMode.EcmText then
+        add(var leftOut, "extended colour mode (written as hires text)")
+    if length(p.chars) > 256 then
+        add(var leftOut, "{counted(length(p.chars) - 256, "chars")} past 256")
+    if length(p.tiles) > 256 then
+        add(var leftOut, "{counted(length(p.tiles) - 256, "tiles")} past 256")
+    let materials := length(for c in p.chars do if c.material <> 0 then 1 else continue)
+    let tags := length(for t in p.tiles do if t.tag <> 0 then 1 else continue)
+    let names := length(for t in p.tiles do if length(t.name) > 0 then 1 else continue)
+    if materials > 0 then
+        add(var leftOut, "materials of {counted(materials, "chars")}")
+    if tags > 0 then
+        add(var leftOut, "tags of {counted(tags, "tiles")}")
+    if names > 0 then
+        add(var leftOut, "names of {counted(names, "tiles")}")
+    if p.keyMap <> 0 then
+        add(var leftOut, "key map {p.keyMap}")
+    leaveOutScreen(p, var leftOut)
+    if hasBit(p.flexiGrid.settings, 7) then
+        add(var leftOut, "the flexi-grid")
+    let triggers := length(p.triggers)
+    if triggers <> 0 and triggers <> length(p.map) then
+        add(var leftOut, "the trigger map ({triggers} cells, the map has {length(p.map)})")
+
+{ A colour for each of the first `charCount` chars. A char used in tiles of different
+  colours keeps the colour of the first. }
+function charColours(p: Project, charCount: Integer, var leftOut: List[String]): List[Byte]
+    if p.colouring = ColouringMethod.PerChar then
+        return for i := 0 to charCount - 1 do p.chars[i].colours[0]
+    if p.colouring = ColouringMethod.PerProject then
+        return for i := 1 to charCount do p.colours[0]
+    var colours: List[Byte] := for i := 1 to charCount do 0
+    var seen := for i := 1 to charCount do false
+    var clash := 0
+    for i := 0 to min(length(p.tiles), 256) - 1 do
+        let colour := p.tiles[i].colours[0]
+        for c in p.tiles[i].cells do
+            let n := Integer(c)
+            if n >= charCount then
+                continue
+            if not seen[n] then
+                seen[n] := true
+                colours[n] := colour
+            else if colours[n] <> colour then
+                inc(var clash)
+    if clash > 0 then
+        let count := counted(clash, "tile colours")
+        add(var leftOut, "{count} of chars used in tiles of another colour")
+    return colours
+
+{ Writes `cells`, those of `limit` and above as 0. Gives how many those are. }
+function writeLowCells(var w: FileWriter, cells: List[UInt16], limit: Integer): Integer
+    var lost := 0
+    for c in cells do
+        if Integer(c) < limit then
+            writeU8(var w, Byte(c))
+        else
+            writeU8(var w, 0)
+            inc(var lost)
+    return lost
+
+{ Formats `p` as a Tilemedo project. What Tilemedo can't hold is left out, with a line in
+  `leftOut` for each: chars past 256 and tiles past 256 (cells using them become 0),
+  materials, tile tags and names, the key map and the flexi-grid. ECM is written as hires
+  text. Per project and per tile colours become per char colours. An `Err` for bitmap modes,
+  TED colours, projects without tiles and projects that don't hold together. }
+export function toTmd(p: Project, var leftOut: List[String]): Result[List[Byte], String]
+    if problem(p) is Some(message) then
+        return Err(message)
+    leaveOutExtras(p, var leftOut)
+    let charCount := min(length(p.chars), 256)
+    let tileCount := min(length(p.tiles), 256)
+    let colours := charColours(p, charCount, var leftOut)
+    var w := FileWriter(data: [0, 0, 0, 0])
+    writeU8(var w, if p.displayMode = DisplayMode.MulticolourText then 0 else 1)
+    for i := 0 to 2 do
+        writeU8(var w, p.chipColours[i] and $0F)
+    writeU16(var w, charCount)
+    for i := 0 to charCount - 1 do
+        for b in p.chars[i].data do
+            writeU8(var w, b)
+    for c in colours do
+        writeU8(var w, c and $0F)
+    writeU8(var w, Byte(p.tileWidth))
+    writeU8(var w, Byte(p.tileHeight))
+    writeU16(var w, tileCount)
+    var lostCells := 0
+    for i := 0 to tileCount - 1 do
+        inc(var lostCells, writeLowCells(var w, p.tiles[i].cells, charCount))
+    writeU16(var w, p.mapWidth)
+    writeU16(var w, p.mapHeight)
+    let lostMap := writeLowCells(var w, p.map, tileCount)
+    if lostCells > 0 then
+        let cells := counted(lostCells, "tile cells")
+        add(var leftOut, "{cells} using chars past 256 (now char 0)")
+    if lostMap > 0 then
+        let cells := counted(lostMap, "map cells")
+        add(var leftOut, "{cells} using tiles past 256 (now tile 0)")
+    if length(p.triggers) = length(p.map) then
+        writeU8s(var w, p.triggers)
+    let size := length(w.data)
+    for i := 0 to 3 do
+        w.data[i] := Byte((size shr (8 * i)) and $FF)
+    return Ok(w.data)

@@ -1,0 +1,311 @@
+unit CommandLine
+
+{ The commands of batchpad with their options, as designed in docs/cli.md. }
+
+uses Args, AsmOut, RawBin
+
+const
+    InputFormats = [
+        "ctm", "ctt", "spd", "spr", "spm", "tmd", "petmate", "tmx", "tiled-json", "seuck-a",
+        "seuck-b", "seuck-b-sideways", "seuck-i", "seuck-i-sprites",
+    ]
+
+function inputFormat(): OptionSpec
+    return option(
+        "input-format",
+        value: "FORMAT",
+        help: "Format of the input, if not detected",
+        choices: InputFormats,
+    )
+
+function setting(): OptionSpec
+    return option("set", value: "NAME=VALUE", help: "Overrides a project setting")
+
+function alwaysWrite(): OptionSpec
+    return flag("always-write", help: "Writes outputs even when unchanged")
+
+{ The options of every command that reads a project and writes files. }
+function common(): List[OptionSpec]
+    return [inputFormat(), setting(), alwaysWrite()]
+
+function outputFile(): OptionSpec
+    return option("output", short: "o", value: "FILE", help: "Output file", default: "-")
+
+function cellsOption(): OptionSpec
+    return option(
+        "cells",
+        value: "WIDTH",
+        help: "Cell width of tiles, map and sub-maps",
+        default: "8",
+        choices: CellFormatNames,
+    )
+
+function spriteAttribsOption(): OptionSpec
+    return option(
+        "sprite-attribs",
+        value: "STYLE",
+        help: "64th byte style of sprites",
+        default: "spritepad",
+        choices: SpriteAttribNames,
+    )
+
+function areaOption(): OptionSpec
+    return option("area", value: "X,Y,W,H", help: "Only this part of the map")
+
+function lineEnds(): OptionSpec
+    return option("eol", help: "Line ends", default: "lf", choices: ["lf", "crlf"])
+
+export function batchpadCommand(): Command
+    return Command(
+        name: "batchpad",
+        about: "Converts CharPad and SpritePad projects into build artifacts. See docs/cli.md.",
+        options: [flag("version", help: "Prints the version")],
+        commands: [
+            Command(
+                name: "info",
+                about: "Prints what a project holds",
+                options: [flag("json", help: "Machine-readable output"), inputFormat()],
+                arguments: [argument("input")],
+            ),
+            convertCommand(),
+            Command(
+                name: "bin",
+                about: "Writes raw binary parts: part=file ...",
+                options: concat(
+                    [
+                        cellsOption(),
+                        areaOption(),
+                        spriteAttribsOption(),
+                        option(
+                            "load-address",
+                            value: "ADDR",
+                            help: "Writes a PRG load address in front of every file",
+                        ),
+                    ],
+                    common(),
+                ),
+                arguments: [argument("input"), arguments("parts")],
+            ),
+            asmCommand(),
+            cCommand(),
+            Command(
+                name: "stats",
+                about: "Writes usage statistics",
+                options: concat(
+                    [
+                        outputFile(),
+                        option(
+                            "of",
+                            help: "What to count",
+                            default: "chars",
+                            choices: ["chars", "tiles"],
+                        ),
+                        lineEnds(),
+                    ],
+                    common(),
+                ),
+                arguments: [argument("input")],
+            ),
+            importCommand(),
+            pictureCommand("png", about: "Writes a preview image"),
+            pictureCommand("bmp", about: "Writes a preview image as a BMP"),
+            gifCommand(),
+            injectCommand(),
+            fromImageCommand(),
+        ],
+    )
+
+function convertCommand(): Command
+    return Command(
+        name: "convert",
+        about: "Writes the project in another project format",
+        options: [
+            option(
+                "to",
+                value: "FORMAT",
+                help: "ctm1 to ctm9, ctt8, ctt9, spd0 to spd5, spr, spr12, spm, tmd, petmate, tmx, tiled-json, seuck-a, seuck-b or seuck-b-sideways; default from the output's extension",
+            ),
+            option(
+                "base",
+                value: "FILE",
+                help: "For a Tiled map: the CharPad project its chars and tiles come from",
+            ),
+            inputFormat(),
+            setting(),
+            flag("quiet", help: "Hides warnings about what is left out"),
+            flag("strict", help: "Makes those warnings errors"),
+            alwaysWrite(),
+        ],
+        arguments: [argument("input"), argument("output")],
+    )
+
+function importCommand(): Command
+    return Command(
+        name: "import",
+        about: "Builds a project from raw binary parts: part=file ...",
+        options: [
+            option("output", short: "o", value: "FILE", help: "Project file to write"),
+            option(
+                "to",
+                value: "FORMAT",
+                help: "ctm1 to ctm9, spd0 to spd5; default from the output's extension",
+            ),
+            option("tile-size", value: "WxH", help: "Size of the tiles"),
+            option("map-size", value: "WxH", help: "Size of the map"),
+            cellsOption(),
+            spriteAttribsOption(),
+            option(
+                "load-address",
+                value: "MODE",
+                help: "What to do with a load address in front of a file",
+                default: "detect",
+                choices: ["skip", "detect", "none"],
+            ),
+            setting(),
+            alwaysWrite(),
+        ],
+        arguments: [arguments("parts")],
+    )
+
+function paletteOption(): OptionSpec
+    return option("palette", value: "FILE", help: ".pal file")
+
+function scaleOption(): OptionSpec
+    return option("scale", value: "N", help: "Enlarges the picture", default: "1")
+
+function pictureCommand(name: String, about: String): Command
+    let columns := option("columns", value: "N", help: "Items per row in a sheet")
+    return Command(
+        name: name,
+        about: about,
+        options: concat([outputFile(), paletteOption(), scaleOption(), columns], common()),
+        arguments: [argument("input"), argument("part")],
+    )
+
+function gifCommand(): Command
+    return Command(
+        name: "gif",
+        about: "Writes an animated GIF of a SpritePad animation",
+        options: concat(
+            [
+                outputFile(),
+                option("anim", value: "N", help: "Sprite animation number"),
+                option("tile-anim", value: "N", help: "Tile animation number"),
+                option("tick", value: "MS", help: "Milliseconds of one timer tick", default: "20"),
+                paletteOption(),
+                scaleOption(),
+            ],
+            common(),
+        ),
+        arguments: [argument("input")],
+    )
+
+function injectCommand(): Command
+    return Command(
+        name: "inject",
+        about: "Puts sprites and a background into a SEUCK game file (.I or .P00)",
+        options: [
+            option("output", short: "o", value: "FILE", help: "Game file to write"),
+            option("sprites", value: "FILE", help: "Sprite project for the game's 127 sprites"),
+            option(
+                "background",
+                value: "FILE",
+                help: "CharPad project for the game's map, tiles and chars",
+            ),
+            flag("quiet", help: "Hides warnings about what is left out"),
+            flag("strict", help: "Makes those warnings errors"),
+            alwaysWrite(),
+        ],
+        arguments: [argument("game")],
+    )
+
+function fromImageCommand(): Command
+    return Command(
+        name: "fromimage",
+        about: "Builds a project from a picture (BMP or PNG): chars and a map, or sprites",
+        options: [
+            option("output", short: "o", value: "FILE", help: "Project file to write"),
+            option(
+                "to",
+                value: "FORMAT",
+                help: "ctm1 to ctm9, spd0 to spd5; default from the output's extension",
+            ),
+            option(
+                "palette",
+                value: "FILE",
+                help: ".pal file the picture's colours are matched to",
+            ),
+            option(
+                "scale",
+                value: "N",
+                help: "The picture is enlarged this many times",
+                default: "1",
+            ),
+            option(
+                "sprites",
+                value: "MODES",
+                help: "Sprite modes to choose from, per sprite",
+                default: "any",
+                choices: ["any", "hires", "multicolour"],
+            ),
+            option(
+                "tiles",
+                value: "WxH",
+                help: "Cuts the picture into tiles of WxH chars, e.g. 2x2 (a tileset image)",
+            ),
+            setting(),
+            flag("quiet", help: "Hides warnings about what is left out"),
+            flag("strict", help: "Makes those warnings errors"),
+            alwaysWrite(),
+        ],
+        arguments: [argument("picture")],
+    )
+
+{ The options that `asm` and `c` share. }
+function sourceOptions(org: String): List[OptionSpec]
+    return [
+        outputFile(),
+        option("parts", value: "PART,...", help: "Comma-separated parts to include"),
+        option("prefix", value: "TEXT", help: "Put before every name"),
+        option("org", value: "PART=ADDR", help: org),
+        option(
+            "event-labels",
+            value: "STYLE",
+            help: "Labels of tile events",
+            default: "normal",
+            choices: ["normal", "alt"],
+        ),
+        lineEnds(),
+        cellsOption(),
+        areaOption(),
+        spriteAttribsOption(),
+    ]
+
+function asmCommand(): Command
+    let own := [
+        option("dialect", help: "Assembler", default: "64tass", choices: DialectNames),
+        option("segment", value: "NAME", help: "Segment for ca65 and KickAssembler"),
+        flag(
+            "no-event-stubs",
+            help: "Leaves out the rts per tile event; the program defines them",
+        ),
+    ]
+    let shared := sourceOptions("A * = line before that part")
+    return Command(
+        name: "asm",
+        about: "Writes assembler source",
+        options: concat(concat(shared, own), common()),
+        arguments: [argument("input")],
+    )
+
+function cCommand(): Command
+    let own := [
+        option("header", value: "FILE", help: "Also writes a header with the declarations"),
+        flag("event-stubs", help: "Writes empty event functions"),
+    ]
+    return Command(
+        name: "c",
+        about: "Writes C source for oscar64",
+        options: concat(concat(sourceOptions("Places that part at the address"), own), common()),
+        arguments: [argument("input")],
+    )

@@ -1,0 +1,318 @@
+unit RawImport
+
+{ Builds a project from raw binary parts: the reverse of `RawBin`. Layouts are described in
+  docs/import-export.md, part names in docs/cli.md. }
+
+uses Binio, Ctm, RawBin, Spd, Strings
+
+type
+    { Part name (as in `CtmParts`, `SpdParts`) to the bytes of its file, load address
+      already removed. }
+    export PartFiles = Map[String, List[Byte]]
+
+    export ImportOptions = record
+        export cells: CellFormat := CellFormat.Bits8
+        export spriteAttribs: SpriteAttribStyle := SpriteAttribStyle.SpritePad
+        { 0 when not given. }
+        export tileWidth: Integer := 0
+        export tileHeight: Integer := 0
+        export mapWidth: Integer := 0
+        export mapHeight: Integer := 0
+        { The base project's colouring was chosen (`--set colouring`): attributes don't
+          change it. }
+        export keepColouring: Boolean := false
+
+    { A file without its load address, and the address there was. }
+    export LoadedFile = record
+        export data: List[Byte]
+        export address: Option[Integer]
+
+const
+    export CtmImportParts = [
+        "chars", "char-attribs", "char-attribs-l2", "tiles", "tiles-lo", "tiles-hi", "tile-attribs",
+        "tile-attribs-l2", "tile-tags", "map", "map-lo", "map-hi",
+    ]
+
+    export SpdImportParts = [
+        "sprites",
+        "sprite-attribs",
+        "tiles",
+        "tiles-lo",
+        "tiles-hi",
+        "tile-attribs",
+        "tile-tags",
+    ]
+
+{ What an import starts from: multicolour text, one colour for the project. }
+export function importedCtm(): Project
+    var p := Project(version: 9, displayMode: DisplayMode.MulticolourText)
+    p.chipColours := [0, 9, 8, 11]
+    p.colours := [3, 8, 7]
+    return p
+
+export function importedSpd(): SpriteProject
+    return SpriteProject(version: 5, colours: [0, 9, 8])
+
+{ How many `what` of `unitSize` bytes `size` bytes hold; no half ones. }
+function divided(
+    size: Integer,
+    unitSize: Integer,
+    part: String,
+    what: String,
+): Result[Integer, String]
+    if size mod unitSize <> 0 then
+        let each := "({unitSize} bytes each)"
+        return Err("{part}: {size} bytes is not a whole number of {what} {each}")
+    return Ok(size div unitSize)
+
+{ The bytes of `part`, one for each of `count` things, or `None` when it isn't given. }
+function bytePerThing(
+    parts: PartFiles,
+    part: String,
+    count: Integer,
+    what: String,
+): Result[Option[List[Byte]], String]
+    if get(parts, part) is Some(data) then
+        if length(data) <> count then
+            let things := counted(count, what)
+            return Err("{part}: {length(data)} bytes for {things}, expected {count}")
+        return Ok(Some(data))
+    return Ok(None)
+
+{ The cells of `what` (`tiles` or `map`), in the file(s) for `o.cells`; `unitSize` cells
+  make one `unitName`, and a partial one is an error. }
+function readCells(
+    parts: PartFiles,
+    what: String,
+    o: ImportOptions,
+    unitSize: Integer,
+    unitName: String,
+): Result[List[UInt16], String]
+    let format := cellFormatName(o.cells)
+    let wanted := if isSplit(o.cells) then ["{what}-lo", "{what}-hi"] else [what]
+    for name in [what, "{what}-lo", "{what}-hi"] do
+        if name in parts and not (name in wanted) then
+            let names := join(wanted, separator: " and ")
+            return Err("--cells {format} reads {names}, not {name}")
+    for name in wanted do
+        if not (name in parts) then
+            return Err("--cells {format} needs {name}")
+    var cells: List[UInt16] := []
+    if isSplit(o.cells) then
+        cells := try joinedCells(parts["{what}-lo"], parts["{what}-hi"], what, o)
+    else if o.cells = CellFormat.Word then
+        let count := try divided(length(parts[what]), unitSize: 2, part: what, what: "words")
+        var r := FileReader(data: parts[what])
+        cells := try readU16s(var r, count)
+    else
+        cells := for b in parts[what] do UInt16(b)
+    if length(cells) mod unitSize <> 0 then
+        let each := "({unitSize} cells each)"
+        return Err("{what}: {length(cells)} cells is not a whole number of {unitName} {each}")
+    return Ok(cells)
+
+{ The cells of a low and a high file. }
+function joinedCells(
+    low,
+    high: List[Byte],
+    what: String,
+    o: ImportOptions,
+): Result[List[UInt16], String]
+    let words := o.cells = CellFormat.Bits16
+    let expected := if words then length(low) else (length(low) + 1) div 2
+    if length(high) <> expected then
+        let cells := "{length(low)} cells of {cellFormatName(o.cells)} bits"
+        return Err("{what}-hi: {length(high)} bytes, expected {expected} for {cells}")
+    var cells: List[UInt16] := []
+    for i := 0 to length(low) - 1 do
+        var h := if words then high[i] else high[i div 2]
+        if not words then
+            h := if i mod 2 = 0 then h shr 4 else h and $0F
+        add(var cells, UInt16(low[i]) or (UInt16(h) shl 8))
+    return Ok(cells)
+
+function hasCells(parts: PartFiles, what: String): Boolean
+    return what in parts or "{what}-lo" in parts or "{what}-hi" in parts
+
+function checkParts(
+    parts: PartFiles,
+    allowed: List[String],
+    kind: String,
+): Result[Integer, String]
+    for name in parts do
+        if not (name in allowed) then
+            return Err("{kind} projects can't import the part {name}")
+    return Ok(0)
+
+{ The cells of each tile; none when tiles aren't given, and then the parts and sizes that
+  go with them are errors. }
+function readTileCells(
+    parts: PartFiles,
+    o: ImportOptions,
+    tileParts: List[String],
+): Result[List[List[UInt16]], String]
+    if not hasCells(parts, "tiles") then
+        for name in tileParts do
+            if name in parts then
+                return Err("{name} needs tiles")
+        if o.tileWidth <> 0 or o.tileHeight <> 0 then
+            return Err("--tile-size needs tiles")
+        return Ok([])
+    if o.tileWidth < 1 or o.tileHeight < 1 then
+        return Err("tiles need --tile-size WxH")
+    let size := o.tileWidth * o.tileHeight
+    let cells := try readCells(parts, "tiles", o, size, unitName: "tiles")
+    if length(cells) = 0 then
+        return Err("tiles: the file is empty")
+    var tiles: List[List[UInt16]] := []
+    for i := 0 to length(cells) div size - 1 do
+        add(var tiles, for c := 0 to size - 1 do cells[i * size + c])
+    return Ok(tiles)
+
+{ The CharPad project `p` with `parts` in it. Chars are required. Tiles need `o.tileWidth` and
+  `o.tileHeight`, a map needs `o.mapWidth` and `o.mapHeight` (a tile system without a map
+  gets an empty 0 x 0 one). Char and tile attributes switch the colouring to per char or
+  per tile (chars win) unless `o.keepColouring`; colours are taken from them as the display
+  mode says. }
+export function importCtm(
+    parts: PartFiles,
+    o: ImportOptions,
+    p: Project,
+): Result[Project, String]
+    _ := try checkParts(parts, CtmImportParts, "CharPad")
+    if not ("chars" in parts) then
+        return Err("a CharPad project needs chars")
+    let data := parts["chars"]
+    let charCount := try divided(length(data), unitSize: 8, part: "chars", what: "chars")
+    if charCount = 0 then
+        return Err("chars: the file is empty")
+    p.chars := []
+    for i := 0 to charCount - 1 do
+        var c := CharDef()
+        for j := 0 to 7 do
+            c.data[j] := data[8 * i + j]
+        add(var p.chars, c)
+    for name in ["char-attribs-l2", "tile-attribs-l2"] do
+        if name in parts and not isBitmap(p) then
+            return Err("{name} is only there in bitmap modes")
+    p := try withCharAttributes(p, parts)
+    let charsColoured := "char-attribs" in parts or "char-attribs-l2" in parts
+    if charsColoured and not o.keepColouring then
+        p.colouring := ColouringMethod.PerChar
+    let tileParts := ["tile-attribs", "tile-attribs-l2", "tile-tags"]
+    let tiles := try readTileCells(parts, o, tileParts)
+    if length(tiles) > 0 then
+        p.tileSystem := true
+        p.tileWidth := o.tileWidth
+        p.tileHeight := o.tileHeight
+        p.tiles := for cells in tiles do Tile(cells: cells)
+        p := try withTileAttributes(p, parts)
+        let coloured := "tile-attribs" in parts or "tile-attribs-l2" in parts
+        if coloured and not o.keepColouring and p.colouring = ColouringMethod.PerProject then
+            p.colouring := ColouringMethod.PerTile
+    if hasCells(parts, "map") then
+        if o.mapWidth < 1 or o.mapHeight < 1 then
+            return Err("a map needs --map-size WxH")
+        p.map := try readCells(parts, "map", o, 1, unitName: "cells")
+        let expected := o.mapWidth * o.mapHeight
+        if length(p.map) <> expected then
+            let size := "a {o.mapWidth} x {o.mapHeight} map"
+            return Err("map: {length(p.map)} cells for {size}, expected {expected}")
+        p.mapWidth := o.mapWidth
+        p.mapHeight := o.mapHeight
+    else if o.mapWidth <> 0 or o.mapHeight <> 0 then
+        return Err("--map-size needs a map")
+    return Ok(p)
+
+{ Attributes: the first byte is `MMMMCCCC` for chars and `0000CCCC` for tiles. }
+function withCharAttributes(p: Project, parts: PartFiles): Result[Project, String]
+    let count := length(p.chars)
+    if try bytePerThing(parts, "char-attribs", count, what: "chars") is Some(a) then
+        for i := 0 to count - 1 do
+            p.chars[i].material := a[i] shr 4
+            p.chars[i].colours[0] := a[i] and $0F
+    if try bytePerThing(parts, "char-attribs-l2", count, what: "chars") is Some(a) then
+        for i := 0 to count - 1 do
+            p.chars[i].colours[1] := a[i] and $0F
+            p.chars[i].colours[2] := a[i] shr 4
+    return Ok(p)
+
+function withTileAttributes(p: Project, parts: PartFiles): Result[Project, String]
+    let count := length(p.tiles)
+    if try bytePerThing(parts, "tile-attribs", count, what: "tiles") is Some(a) then
+        for i := 0 to count - 1 do
+            p.tiles[i].colours[0] := a[i] and $0F
+    if try bytePerThing(parts, "tile-attribs-l2", count, what: "tiles") is Some(a) then
+        for i := 0 to count - 1 do
+            p.tiles[i].colours[1] := a[i] and $0F
+            p.tiles[i].colours[2] := a[i] shr 4
+    if try bytePerThing(parts, "tile-tags", count, what: "tiles") is Some(a) then
+        for i := 0 to count - 1 do
+            p.tiles[i].tag := a[i]
+    return Ok(p)
+
+{ Bit 4 is multicolour in SEUCK: it becomes bit 7; bits 5-7 are dropped. }
+export function seuckToSpritePad(b: Byte): Byte
+    return (b and $0F) or (if hasBit(b, 4) then $80 else 0)
+
+{ The SpritePad project `p` with `parts` in it. Sprites are required. The 64th byte of each sprite is
+  read as `o.spriteAttribs` says; `sprite-attribs`, when given, replaces it. Tiles need
+  `o.tileWidth` and `o.tileHeight`. }
+export function importSpd(
+    parts: PartFiles,
+    o: ImportOptions,
+    p: SpriteProject,
+): Result[SpriteProject, String]
+    _ := try checkParts(parts, SpdImportParts, "SpritePad")
+    if not ("sprites" in parts) then
+        return Err("a SpritePad project needs sprites")
+    let data := parts["sprites"]
+    let count := try divided(length(data), unitSize: 64, part: "sprites", what: "sprites")
+    if count = 0 then
+        return Err("sprites: the file is empty")
+    p.sprites := []
+    for i := 0 to count - 1 do
+        var s := Sprite()
+        for j := 0 to 62 do
+            s.data[j] := data[64 * i + j]
+        let last := data[64 * i + 63]
+        s.attributes := case o.spriteAttribs of
+            SpritePad: last
+            Seuck: seuckToSpritePad(last)
+            Blank: $8C
+        add(var p.sprites, s)
+    if try bytePerThing(parts, "sprite-attribs", count, what: "sprites") is Some(a) then
+        for i := 0 to count - 1 do
+            p.sprites[i].attributes := a[i]
+    let tiles := try readTileCells(parts, o, ["tile-attribs", "tile-tags"])
+    if length(tiles) = 0 then
+        return Ok(p)
+    p.tileSystem := true
+    p.tileWidth := o.tileWidth
+    p.tileHeight := o.tileHeight
+    p.tiles := for cells in tiles do SpriteTile(cells: cells)
+    let tileCount := length(tiles)
+    if try bytePerThing(parts, "tile-attribs", tileCount, what: "tiles") is Some(a) then
+        for i := 0 to tileCount - 1 do
+            p.tiles[i].attributes := a[i] and $10
+    if try bytePerThing(parts, "tile-tags", tileCount, what: "tiles") is Some(a) then
+        for i := 0 to tileCount - 1 do
+            p.tiles[i].tag := a[i]
+    return Ok(p)
+
+{ `mode` is `skip` (always), `detect` (when the size is 2 mod `unitSize`, which is 0 for
+  parts that have no size to go by) or `none`. Gives the data without the address, and the
+  address found. }
+export function withoutLoadAddress(
+    data: List[Byte],
+    mode: String,
+    unitSize: Integer,
+): Result[LoadedFile, String]
+    let size := length(data)
+    let detected := mode = "detect" and unitSize > 0 and size mod max(unitSize, 1) = 2
+    if mode <> "skip" and not detected then
+        return Ok(LoadedFile(data: data, address: None))
+    if size < 2 then
+        return Err("no room for a load address in {size} bytes")
+    let address := Integer(data[0]) or (Integer(data[1]) shl 8)
+    return Ok(LoadedFile(data: collect(skip(iter(data), 2)), address: Some(address)))

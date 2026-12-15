@@ -1,0 +1,327 @@
+unit Preview
+
+{ Pictures of the parts of a project, as the C64 would show them: chars, tiles and map of a
+  CharPad project, sprites and tiles of a SpritePad project. Layouts and colour rules are in
+  docs/cli.md under png. }
+
+uses Ctm, Image, Spd
+
+type
+    { A tileset image and how its tiles are laid out. }
+    export TileSheet = record
+        export image: Picture
+        export count: Integer
+        export columns: Integer
+
+{ Items per row of a sheet: `columns` (0 when not given), else `usual`, never more than
+  there are. }
+function columnsFor(count: Integer, columns: Integer, usual: Integer): Integer
+    return max(1, min(count, if columns > 0 then columns else usual))
+
+{ ---------------------------------------------------------------------- CharPad }
+
+{ The colour matrix colours the colouring method gives a char cell; `tile` is -1 when the
+  cell isn't in a tile (the project's colours then stand in for a per tile colouring). }
+function cellColours(p: Project, ch: Integer, tile: Integer): Colours
+    if p.colouring = ColouringMethod.PerTile and tile >= 0 and tile < length(p.tiles) then
+        return p.tiles[tile].colours
+    if p.colouring = ColouringMethod.PerChar and ch >= 0 and ch < length(p.chars) then
+        return p.chars[ch].colours
+    return p.colours
+
+{ The colours of the pens of char `ch`: two, or four when it is drawn in double width
+  multicolour pixels.
+
+  C64 colours are 4 bits; TED colours (CharPad C16) 7: luma * 16 + chroma. In multicolour
+  text bit 3 says multicolour on both, and pen 11 is the colour without it. }
+function charPens(p: Project, ch: Integer, colours: Colours): List[Byte]
+    let mask: Byte := if p.ted then $7F else $0F
+    let back := p.chipColours
+    let own := colours[0] and mask
+    case p.displayMode of
+        HiresText:
+            return [back[0], own]
+        EcmText:
+            return [back[(ch shr 6) and 3], own]
+        HiresBitmap:
+            return [colours[1] and mask, colours[2] and mask]
+        MulticolourText:
+            if (own and 8) = 0 then
+                return [back[0], own]
+            return [back[0], back[1], back[2], own and (mask xor 8)]
+        MulticolourBitmap:
+            { The C16 has no colour RAM colour: pen 11 is chip colour 1. }
+            let last := if p.ted then back[1] else own
+            return [back[0], colours[2] and mask, colours[1] and mask, last]
+
+{ Draws a row of 8 pixels, or of 4 double ones when there are four pens. Pen 0 is left out
+  when `transparent`. }
+procedure drawByte(
+    var image: Picture,
+    x,
+    y: Integer,
+    bits: Byte,
+    pens: List[Byte],
+    transparent: Boolean := false,
+)
+    let at := y * image.width + x
+    let isDouble := length(pens) = 4
+    for i := 0 to 7 do
+        let pen := (
+            if isDouble then (bits shr (6 - i div 2 * 2))
+            and 3 else (bits shr (7 - i))
+            and 1
+        )
+        if pen <> 0 or not transparent then
+            image.pixels[at + i] := pens[Integer(pen)]
+
+{ The 8 x 8 pixels of char `ch` in `colours`, at x,y. Nothing for a char that isn't in the
+  set. }
+procedure drawChar(
+    var image: Picture,
+    x,
+    y: Integer,
+    p: Project,
+    ch: Integer,
+    colours: Colours,
+)
+    let shape := if p.displayMode = DisplayMode.EcmText then ch and 63 else ch
+    if shape >= length(p.chars) then
+        return
+    let pens := charPens(p, ch, colours)
+    for row := 0 to 7 do
+        drawByte(var image, x, y: y + row, bits: p.chars[shape].data[row], pens: pens)
+
+{ A sheet of `count` items of `width` x `height` pixels. }
+function sheet(count, columns, width, height: Integer, fill: Byte): Picture
+    let rows := (count + columns - 1) div columns
+    return newPicture(columns * width, height: rows * height, fill: fill)
+
+{ The chars numbered 0 to `count` - 1, `columns` per row. }
+function charSheet(p: Project, count: Integer, columns: Integer): Picture
+    var image := sheet(count, columns: columns, width: 8, height: 8, fill: p.chipColours[0])
+    for i := 0 to count - 1 do
+        let x := (i mod columns) * 8
+        let y := (i div columns) * 8
+        drawChar(var image, x, y: y, p: p, ch: i, colours: cellColours(p, i, tile: -1))
+    return image
+
+procedure drawTile(var image: Picture, x, y: Integer, p: Project, tile: Integer)
+    for i := 0 to length(p.tiles[tile].cells) - 1 do
+        let ch := Integer(p.tiles[tile].cells[i])
+        let cx := x + (i mod p.tileWidth) * 8
+        let cy := y + (i div p.tileWidth) * 8
+        drawChar(var image, cx, y: cy, p: p, ch: ch, colours: cellColours(p, ch, tile: tile))
+
+function tilePicture(p: Project, columns: Integer): Picture
+    let width := p.tileWidth * 8
+    let height := p.tileHeight * 8
+    let count := length(p.tiles)
+    let back := p.chipColours[0]
+    var image := sheet(count, columns: columns, width: width, height: height, fill: back)
+    for n := 0 to count - 1 do
+        let x := (n mod columns) * width
+        drawTile(var image, x, y: (n div columns) * height, p: p, tile: n)
+    return image
+
+function mapPicture(p: Project): Picture
+    let width := if p.tileSystem then p.tileWidth * 8 else 8
+    let height := if p.tileSystem then p.tileHeight * 8 else 8
+    let back := p.chipColours[0]
+    var image := newPicture(p.mapWidth * width, height: p.mapHeight * height, fill: back)
+    let ownColours := length(p.cellColours) = length(p.map)
+    for i := 0 to length(p.map) - 1 do
+        let v := Integer(p.map[i])
+        let x := (i mod p.mapWidth) * width
+        let y := (i div p.mapWidth) * height
+        if p.tileSystem then
+            if v < length(p.tiles) then
+                drawTile(var image, x, y: y, p: p, tile: v)
+            continue
+        var colours := cellColours(p, v, tile: -1)
+        if ownColours then
+            colours[0] := p.cellColours[i]
+        drawChar(var image, x, y: y, p: p, ch: v, colours: colours)
+    return image
+
+{ `part` is `chars`, `tiles` or `map`; `columns` the items per row of a sheet, or 0 (16
+  chars, 8 tiles). The background is $d021. }
+export function preview(p: Project, part: String, columns: Integer): Result[Picture, String]
+    case part of
+        "chars":
+            let count := length(p.chars)
+            if count = 0 then
+                return Err("the project has no chars")
+            return Ok(charSheet(p, count, columns: columnsFor(count, columns: columns, usual: 16)))
+        "tiles":
+            let count := length(p.tiles)
+            if not p.tileSystem or count = 0 then
+                return Err("the project has no tiles")
+            return Ok(tilePicture(p, columnsFor(count, columns: columns, usual: 8)))
+        "map":
+            if p.mapWidth = 0 or p.mapHeight = 0 then
+                return Err("the project has no map")
+            return Ok(mapPicture(p))
+        else:
+            return Err("a CharPad project has no picture of {part} (chars, tiles, map)")
+
+{ The tileset image of a Tiled map made from `p`: every tile, or without tiles every char
+  number up to the highest the map uses (in ECM a number past the set is a char shape on
+  another background), 8 tiles or 16 chars per row. }
+export function tileSheet(p: Project): Result[TileSheet, String]
+    if p.tileSystem then
+        let count := length(p.tiles)
+        if count = 0 then
+            return Err("the project has no tiles")
+        let columns := columnsFor(count, columns: 0, usual: 8)
+        return Ok(TileSheet(image: tilePicture(p, columns), count: count, columns: columns))
+    var count := length(p.chars)
+    for v in p.map do
+        count := max(count, Integer(v) + 1)
+    if count = 0 then
+        return Err("the project has no chars")
+    let columns := columnsFor(count, columns: 0, usual: 16)
+    return Ok(TileSheet(
+        image: charSheet(p, count, columns: columns),
+        count: count,
+        columns: columns,
+    ))
+
+{ -------------------------------------------------------------------- SpritePad }
+
+{ 24 x 21 pixels; the background is the project's. When `transparent`, the background
+  pixels (bits 00) are left as they are. }
+procedure drawSprite(
+    var image: Picture,
+    x,
+    y: Integer,
+    p: SpriteProject,
+    number: Integer,
+    transparent: Boolean := false,
+)
+    let s := p.sprites[number]
+    let own := colour(s)
+    let pens := (
+        if isMulticolour(s) then [
+            p.colours[0],
+            p.colours[1],
+            own,
+            p.colours[2],
+        ] else [p.colours[0], own]
+    )
+    for i := 0 to 62 do
+        let bx := x + (i mod 3) * 8
+        let by := y + i div 3
+        drawByte(var image, bx, y: by, bits: s.data[i], pens: pens, transparent: transparent)
+
+{ `part` is `sprites` or `tiles`; `columns` is 0 for 8 items per row. }
+export function preview(
+    p: SpriteProject,
+    part: String,
+    columns: Integer,
+): Result[Picture, String]
+    let back := p.colours[0]
+    case part of
+        "sprites":
+            let count := length(p.sprites)
+            if count = 0 then
+                return Err("the project has no sprites")
+            let across := columnsFor(count, columns: columns, usual: 8)
+            var image := sheet(count, columns: across, width: 24, height: 21, fill: back)
+            for i := 0 to count - 1 do
+                let x := (i mod across) * 24
+                drawSprite(var image, x, y: (i div across) * 21, p: p, number: i)
+            return Ok(image)
+        "tiles":
+            let count := length(p.tiles)
+            if not p.tileSystem or count = 0 then
+                return Err("the project has no tiles")
+            let across := columnsFor(count, columns: columns, usual: 8)
+            let width := p.tileWidth * 24
+            let height := p.tileHeight * 21
+            var image := sheet(count, columns: across, width: width, height: height, fill: back)
+            for n := 0 to count - 1 do
+                for i := 0 to length(p.tiles[n].cells) - 1 do
+                    let c := Integer(p.tiles[n].cells[i])
+                    if c < length(p.sprites) then
+                        let x := (n mod across) * width + (i mod p.tileWidth) * 24
+                        let y := (n div across) * height + (i div p.tileWidth) * 21
+                        drawSprite(var image, x, y: y, p: p, number: c)
+            return Ok(image)
+        else:
+            return Err("a SpritePad project has no picture of {part} (sprites, tiles)")
+
+{ ------------------------------------------------------------------- animations }
+
+{ The frame numbers in the order they play, once through: first to last (down if last is
+  lower), and with ping-pong back to just after the first. }
+export function playOrder(a: Animation): List[Integer]
+    let first := Integer(a.first)
+    let last := Integer(a.last)
+    let step := if last >= first then 1 else -1
+    let count := (last - first) * step + 1
+    var frames := for i := 0 to count - 1 do first + i * step
+    if isPingPong(a) then
+        for i := count - 2 downto 1 do
+            add(var frames, frames[i])
+    return frames
+
+{ Sprite `n`, and over it the sprite its overlay flag points at. }
+procedure drawSpriteOver(
+    var image: Picture,
+    x,
+    y: Integer,
+    p: SpriteProject,
+    n: Integer,
+    transparent: Boolean,
+)
+    drawSprite(var image, x, y: y, p: p, number: n, transparent: transparent)
+    let over := n + Integer(p.spriteOverlay)
+    if hasOverlay(p.sprites[n]) and over >= 0 and over < length(p.sprites) then
+        drawSprite(var image, x, y: y, p: p, number: over, transparent: true)
+
+procedure drawSpriteTile(
+    var image: Picture,
+    p: SpriteProject,
+    n: Integer,
+    transparent: Boolean,
+)
+    for i := 0 to length(p.tiles[n].cells) - 1 do
+        let c := Integer(p.tiles[n].cells[i])
+        if c < length(p.sprites) then
+            let x := (i mod p.tileWidth) * 24
+            let y := (i div p.tileWidth) * 21
+            drawSpriteOver(var image, x, y: y, p: p, n: c, transparent: transparent)
+
+{ The pictures of sprite animation (or tile animation) `number`, in play order, with each
+  sprite's or tile's overlay drawn over it. An `Err` for a number or a frame that isn't
+  there. }
+export function animationFrames(
+    p: SpriteProject,
+    tiles: Boolean,
+    number: Integer,
+): Result[List[Picture], String]
+    let anims := if tiles then p.tileAnims else p.spriteAnims
+    let thing := if tiles then "tile" else "sprite"
+    if number < 0 or number >= length(anims) then
+        let known := "the project has {length(anims)}"
+        return Err("there is no {thing} animation {number} ({known})")
+    if tiles and not p.tileSystem then
+        return Err("the project has no tiles")
+    let count := if tiles then length(p.tiles) else length(p.sprites)
+    let width := if tiles then p.tileWidth * 24 else 24
+    let height := if tiles then p.tileHeight * 21 else 21
+    var frames: List[Picture] := []
+    for n in playOrder(anims[number]) do
+        if n >= count then
+            return Err("{thing} animation {number} uses {thing} {n} but there are {count}")
+        var image := newPicture(width, height: height, fill: p.colours[0])
+        if tiles then
+            drawSpriteTile(var image, p, n, transparent: false)
+            let over := n + Integer(p.tileOverlay)
+            if hasOverlay(p.tiles[n]) and over >= 0 and over < count then
+                drawSpriteTile(var image, p, over, transparent: true)
+        else
+            drawSpriteOver(var image, 0, y: 0, p: p, n: n, transparent: false)
+        add(var frames, image)
+    return Ok(frames)

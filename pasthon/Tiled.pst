@@ -1,0 +1,850 @@
+unit Tiled
+
+{ Tiled map files (.tmx and .json). The layouts are described in docs/tiled.md.
+
+  A Tiled map holds tile numbers, not pictures: the pictures are in the image a tileset
+  names. So this model is not a CharPad project; `TiledBin` turns its layers into the parts
+  the binary exports write. }
+
+uses Encoding, Files, InOut, Json, Paths, Strings, Xml, Zlib
+
+type
+    export Property = record
+        export name: String
+        { Tiled's type name: string, int, float, bool, ... }
+        export kind: String
+        export value: String
+
+    { What an object can set itself, over its template. }
+    export ObjectField = (Name, Class, Width, Height, Gid)
+
+    export TiledObject = record
+        export id: Integer := 0
+        export name: String := ""
+        export class: String := ""
+        export x: Real := 0.0
+        export y: Real := 0.0
+        export width: Real := 0.0
+        export height: Real := 0.0
+        export properties: List[Property] := []
+        { Tile objects: the tile, flip bits included; 0 otherwise. }
+        export gid: Integer := 0
+        { The object template (.tx or .tj) it is made from, if any. }
+        export template: String := ""
+        export given: BitSet[ObjectField] := []
+        { The properties that came from the template. }
+        export inherited: List[Property] := []
+
+    export TileLayer = record
+        export name: String
+        export width: Integer
+        export height: Integer
+        { Row by row, flip bits included. }
+        export gids: List[Integer]
+        export properties: List[Property]
+
+    export ObjectLayer = record
+        export name: String
+        export objects: List[TiledObject]
+        export properties: List[Property]
+
+    export Layer = TileLayer | ObjectLayer
+
+    export TilesetTile = record
+        export id: Integer
+        export class: String
+        export properties: List[Property]
+
+    export Tileset = record
+        export firstGid: Integer := 1
+        { An external .tsx or .tsj, which is read with the map. }
+        export source: String := ""
+        export name: String := ""
+        export image: String := ""
+        export tileWidth: Integer := 0
+        export tileHeight: Integer := 0
+        export tileCount: Integer := 0
+        export columns: Integer := 0
+        export spacing: Integer := 0
+        export margin: Integer := 0
+        export imageWidth: Integer := 0
+        export imageHeight: Integer := 0
+        export tiles: List[TilesetTile] := []
+
+    export TiledMap = record
+        export version: String := ""
+        { In tiles. }
+        export width: Integer := 0
+        export height: Integer := 0
+        { In pixels. }
+        export tileWidth: Integer := 0
+        export tileHeight: Integer := 0
+        export infinite: Boolean := false
+        export properties: List[Property] := []
+        export tilesets: List[Tileset] := []
+        { Those in groups as `group/layer`. }
+        export layers: List[Layer] := []
+        { What was not read, e.g. image layers. }
+        export skipped: List[String] := []
+        { The tile layer and the tileset the parts take; the first of each when empty. }
+        export layerName: String := ""
+        export tilesetName: String := ""
+        { The tile number an empty cell (gid 0) gets. }
+        export emptyTile: Integer := 0
+        { Object positions and sizes in pixels, not tiles. }
+        export objectPixels: Boolean := false
+        { Integer properties written after each object. }
+        export objectFields: List[String] := []
+
+    { A piece of an infinite map's layer. }
+    Chunk = record
+        x: Integer
+        y: Integer
+        width: Integer
+        height: Integer
+        gids: List[Integer]
+
+    { An object template and the tileset its tile is from. }
+    Template = record
+        object: TiledObject
+        tileset: Tileset
+
+const
+    export FlipHorizontal = $80000000
+    export FlipVertical = $40000000
+    export FlipDiagonal = $20000000
+    export FlipMask = $E0000000
+
+    { The tile number in a gid: without flip bits and the rotation of hexagonal maps. }
+    export IdMask = $0FFFFFFF
+    LastGid = $FFFFFFFF
+    MaxCells = 1000000
+
+    { The most an infinite map's layer may span. }
+    MaxSpan = 67108864
+
+{ --------------------------------------------------------------------- tile data }
+
+function csvCells(text: String, what: String): Result[List[Integer], String]
+    var gids: List[Integer] := []
+    for part in split(text, separator: ",") do
+        let digits := trim(part)
+        if digits = "" then
+            continue
+        let gid := parseInteger(digits).getOr(-1)
+        if gid < 0 or gid > LastGid then
+            return Err("{what}: not a tile number: {digits}")
+        add(var gids, gid)
+    return Ok(gids)
+
+function base64Cells(
+    text: String,
+    compression: String,
+    count: Integer,
+    what: String,
+): Result[List[Integer], String]
+    if compression <> "" and compression <> "zlib" and compression <> "gzip" then
+        let fix := "set the tile layer compression to zlib or gzip"
+        let csv := "or the format to CSV (Map Properties)"
+        return Err("{what}: {compression} compressed data isn't supported; {fix}, {csv}")
+    let packed := join(for c in text do if isWhiteSpace(c) then continue else toString(c))
+    var data: List[Byte] := []
+    case fromBase64(packed) of
+        Ok(decoded): data := decoded
+        Err(message): return Err("{what}: bad base64: {message}")
+    if compression <> "" then
+        let format := if compression = "zlib" then ZlibFormat.Zlib else ZlibFormat.Gzip
+        case decompress(data, format, maxSize: max(1, count * 4)) of
+            Ok(plain): data := plain
+            Err(message): return Err("{what}: {message}")
+    if length(data) mod 4 <> 0 then
+        return Err("{what}: the data is not a whole number of cells")
+    var gids: List[Integer] := []
+    for i := 0 to length(data) div 4 - 1 do
+        let low := Integer(data[4 * i]) or (Integer(data[4 * i + 1]) shl 8)
+        let high := Integer(data[4 * i + 2]) or (Integer(data[4 * i + 3]) shl 8)
+        add(var gids, low or (high shl 16))
+    return Ok(gids)
+
+function counted(gids: List[Integer], count: Integer, what: String): Result[List[Integer], String]
+    if length(gids) <> count then
+        return Err("{what}: {count} cells expected, found {length(gids)}")
+    return Ok(gids)
+
+{ The cells of a `data` element or of a chunk. }
+function decoded(
+    text: String,
+    encoding: String,
+    compression: String,
+    count: Integer,
+    what: String,
+): Result[List[Integer], String]
+    case encoding of
+        "", "csv":
+            return counted(try csvCells(text, what), count, what)
+        "base64":
+            return counted(try base64Cells(text, compression, count, what: what), count, what)
+        else:
+            return Err("{what}: unknown data encoding {encoding}")
+
+function checkSize(
+    what: String,
+    width,
+    height: Integer,
+    most: Integer := MaxCells,
+): Result[Integer, String]
+    if width < 0 or height < 0 or width > LastGid or height > LastGid or width * height > most then
+        return Err("{what}: bad size {width} x {height}")
+    return Ok(0)
+
+{ The cells of an infinite map's layer: the bounding box of its chunks. }
+function joined(layer: TileLayer, chunks: List[Chunk], what: String): Result[TileLayer, String]
+    layer.width := 0
+    layer.height := 0
+    layer.gids := []
+    if length(chunks) = 0 then
+        return Ok(layer)
+    var x0 := chunks[0].x
+    var y0 := chunks[0].y
+    var x1 := x0
+    var y1 := y0
+    for c in chunks do
+        x0 := min(x0, c.x)
+        y0 := min(y0, c.y)
+        x1 := max(x1, c.x + c.width)
+        y1 := max(y1, c.y + c.height)
+    layer.width := x1 - x0
+    layer.height := y1 - y0
+    _ := try checkSize(what, layer.width, height: layer.height, most: MaxSpan)
+    layer.gids := for i := 1 to layer.width * layer.height do 0
+    for c in chunks do
+        for i := 0 to length(c.gids) - 1 do
+            let x := c.x - x0 + i mod c.width
+            let y := c.y - y0 + i div c.width
+            layer.gids[y * layer.width + x] := c.gids[i]
+    return Ok(layer)
+
+{ -------------------------------------------------------------------------- TMX }
+
+function tag(e: Element): String
+    return qualified(e.name)
+
+function attributeText(e: Element, name: String): String
+    return attribute(e, name).getOr("")
+
+function integerOf(e: Element, name: String, default: Integer := 0): Result[Integer, String]
+    let text := attributeText(e, name)
+    if text = "" then
+        return Ok(default)
+    if parseInteger(text) is Ok(n) then
+        return Ok(n)
+    return Err("<{tag(e)}> {name} is not a number: {text}")
+
+function realOf(e: Element, name: String): Result[Real, String]
+    let text := attributeText(e, name)
+    if text = "" then
+        return Ok(0.0)
+    if parseReal(text) is Ok(x) then
+        return Ok(x)
+    return Err("<{tag(e)}> {name} is not a number: {text}")
+
+{ Tiled 1.9 calls `type` of an object or a tile `class`. }
+function classOf(e: Element): String
+    let class := attributeText(e, "class")
+    return if class <> "" then class else attributeText(e, "type")
+
+function xmlProperties(e: Element): List[Property]
+    var found: List[Property] := []
+    for list in elements(e) do
+        if tag(list) <> "properties" then
+            continue
+        for p in elements(list) do
+            if tag(p) <> "property" then
+                continue
+            let kind := attributeText(p, "type")
+            let value := attributeText(p, "value")
+            add(
+                var found,
+                Property(
+                    name: attributeText(p, "name"),
+                    kind: if kind = "" then "string" else kind,
+                    value: if value <> "" then value else textContent(p),
+                ),
+            )
+    return found
+
+function xmlTileset(e: Element): Result[Tileset, String]
+    var t := Tileset(
+        firstGid: try integerOf(e, "firstgid", default: 1),
+        source: attributeText(e, "source"),
+        name: attributeText(e, "name"),
+        tileWidth: try integerOf(e, "tilewidth"),
+        tileHeight: try integerOf(e, "tileheight"),
+        tileCount: try integerOf(e, "tilecount"),
+        columns: try integerOf(e, "columns"),
+        spacing: try integerOf(e, "spacing"),
+        margin: try integerOf(e, "margin"),
+    )
+    for c in elements(e) do
+        case tag(c) of
+            "image":
+                t.image := attributeText(c, "source")
+                t.imageWidth := try integerOf(c, "width")
+                t.imageHeight := try integerOf(c, "height")
+            "tile":
+                let tile := TilesetTile(
+                    id: try integerOf(c, "id"),
+                    class: classOf(c),
+                    properties: xmlProperties(c),
+                )
+                add(var t.tiles, tile)
+            else:
+                pass
+    return Ok(t)
+
+function xmlObject(e: Element): Result[TiledObject, String]
+    var o := TiledObject(
+        id: try integerOf(e, "id"),
+        name: attributeText(e, "name"),
+        class: classOf(e),
+        x: try realOf(e, "x"),
+        y: try realOf(e, "y"),
+        width: try realOf(e, "width"),
+        height: try realOf(e, "height"),
+        properties: xmlProperties(e),
+        template: attributeText(e, "template"),
+    )
+    let gid := attributeText(e, "gid")
+    if gid <> "" then
+        o.gid := parseInteger(gid).getOr(-1)
+        if o.gid < 0 or o.gid > LastGid then
+            return Err("<object> gid is not a tile number: {gid}")
+        add(var o.given, ObjectField.Gid)
+    if isSome(attribute(e, "name")) then
+        add(var o.given, ObjectField.Name)
+    if isSome(attribute(e, "class")) or isSome(attribute(e, "type")) then
+        add(var o.given, ObjectField.Class)
+    if isSome(attribute(e, "width")) then
+        add(var o.given, ObjectField.Width)
+    if isSome(attribute(e, "height")) then
+        add(var o.given, ObjectField.Height)
+    return Ok(o)
+
+{ The cells of a tile layer from its `data` element. }
+function xmlCells(
+    layer: TileLayer,
+    data: Element,
+    infinite: Boolean,
+): Result[TileLayer, String]
+    let what := "layer {layer.name}"
+    let encoding := attributeText(data, "encoding")
+    let compression := attributeText(data, "compression")
+    var chunks: List[Chunk] := []
+    for c in children(data, "chunk") do
+        var chunk := Chunk(
+            x: try integerOf(c, "x"),
+            y: try integerOf(c, "y"),
+            width: try integerOf(c, "width"),
+            height: try integerOf(c, "height"),
+            gids: [],
+        )
+        _ := try checkSize(what, chunk.width, height: chunk.height)
+        let count := chunk.width * chunk.height
+        chunk.gids := try decoded(
+            textContent(c),
+            encoding: encoding,
+            compression: compression,
+            count: count,
+            what: what,
+        )
+        add(var chunks, chunk)
+    if length(chunks) > 0 or infinite then
+        return joined(layer, chunks, what)
+    let count := layer.width * layer.height
+    if encoding = "" and compression = "" then
+        { The old form: a <tile gid=...> per cell. }
+        var gids: List[Integer] := []
+        for t in children(data, "tile") do
+            add(var gids, try integerOf(t, "gid") and LastGid)
+        if length(gids) > 0 then
+            layer.gids := try counted(gids, count, what)
+            return Ok(layer)
+    layer.gids := try decoded(
+        textContent(data),
+        encoding: encoding,
+        compression: compression,
+        count: count,
+        what: what,
+    )
+    return Ok(layer)
+
+{ `m` with the layers in `e` added, their names after `prefix`. }
+function withXmlLayers(m: TiledMap, e: Element, prefix: String): Result[TiledMap, String]
+    for c in elements(e) do
+        let name := "{prefix}{attributeText(c, "name")}"
+        case tag(c) of
+            "layer":
+                var layer := TileLayer(
+                    name: name,
+                    width: try integerOf(c, "width"),
+                    height: try integerOf(c, "height"),
+                    gids: [],
+                    properties: xmlProperties(c),
+                )
+                _ := try checkSize("layer {name}", layer.width, height: layer.height)
+                let data := children(c, "data")
+                if length(data) = 0 then
+                    return Err("layer {name} has no data")
+                for d in data do
+                    layer := try xmlCells(layer, d, m.infinite)
+                add(var m.layers, layer)
+            "objectgroup":
+                var objects: List[TiledObject] := []
+                for o in children(c, "object") do
+                    add(var objects, try xmlObject(o))
+                let layer := ObjectLayer(
+                    name: name,
+                    objects: objects,
+                    properties: xmlProperties(c),
+                )
+                add(var m.layers, layer)
+            "group":
+                m := try withXmlLayers(m, c, "{name}/")
+            "imagelayer":
+                add(var m.skipped, "image layer {name}")
+            else:
+                pass
+    return Ok(m)
+
+{ Parses a whole .tmx file. }
+export function parseTmx(text: String): Result[TiledMap, String]
+    let parsed := Xml.parse(text)
+    if parsed is Err(message) then
+        return Err("not a Tiled map: {message}")
+    let root := parsed.get().root
+    if tag(root) <> "map" then
+        return Err("not a Tiled map (no <map>)")
+    let orientation := attributeText(root, "orientation")
+    if orientation <> "" and orientation <> "orthogonal" then
+        return Err("only orthogonal maps are supported, not {orientation}")
+    var m := TiledMap(
+        version: attributeText(root, "version"),
+        infinite: attributeText(root, "infinite") = "1",
+        width: try integerOf(root, "width"),
+        height: try integerOf(root, "height"),
+        tileWidth: try integerOf(root, "tilewidth"),
+        tileHeight: try integerOf(root, "tileheight"),
+        properties: xmlProperties(root),
+    )
+    _ := try checkSize("the map", m.width, height: m.height)
+    for t in children(root, "tileset") do
+        add(var m.tilesets, try xmlTileset(t))
+    return withXmlLayers(m, root, "")
+
+{ ------------------------------------------------------------------------- JSON }
+
+function textOf(j: JValue, key: String): String
+    return asString(field(j, key)).getOr("")
+
+{ The member `key` as a number; `default` when there is none. }
+function integerOf(j: JValue, key: String, default: Integer := 0): Result[Integer, String]
+    let value := field(j, key)
+    if isNull(value) then
+        return Ok(default)
+    if asInteger(value) is Some(n) then
+        return Ok(n)
+    return Err("\"{key}\" is not a number: {toString(value)}")
+
+{ The member `key` as a number, 0 when it isn't one. }
+function realOf(j: JValue, key: String): Real
+    if field(j, key) is JNumber(digits) then
+        return parseReal(digits).getOr(0.0)
+    return 0.0
+
+function classOf(j: JValue): String
+    return asString(field(j, "class")).getOr(textOf(j, "type"))
+
+{ The value of a property as text. }
+function valueText(j: JValue): String
+    case j of
+        JString(s):
+            return s
+        JNull(_):
+            return ""
+        JNumber(digits):
+            if isNone(asInteger(j)) and parseReal(digits) is Ok(x) then
+                return "{x}"
+            return digits
+        else:
+            return toString(j)
+
+function jsonProperties(j: JValue): List[Property]
+    var found: List[Property] := []
+    for p in items(field(j, "properties")) do
+        if p is JObject(_) then
+            let kind := asString(field(p, "type")).getOr("string")
+            let value := valueText(field(p, "value"))
+            add(var found, Property(name: textOf(p, "name"), kind: kind, value: value))
+    return found
+
+function jsonTileset(j: JValue): Result[Tileset, String]
+    var t := Tileset(
+        firstGid: try integerOf(j, "firstgid", default: 1),
+        source: textOf(j, "source"),
+        name: textOf(j, "name"),
+        image: textOf(j, "image"),
+        tileWidth: try integerOf(j, "tilewidth"),
+        tileHeight: try integerOf(j, "tileheight"),
+        tileCount: try integerOf(j, "tilecount"),
+        columns: try integerOf(j, "columns"),
+        spacing: try integerOf(j, "spacing"),
+        margin: try integerOf(j, "margin"),
+        imageWidth: try integerOf(j, "imagewidth"),
+        imageHeight: try integerOf(j, "imageheight"),
+    )
+    for k in items(field(j, "tiles")) do
+        let tile := TilesetTile(
+            id: try integerOf(k, "id"),
+            class: classOf(k),
+            properties: jsonProperties(k),
+        )
+        add(var t.tiles, tile)
+    return Ok(t)
+
+function hasMember(j: JValue, key: String): Boolean
+    if j is JObject(members) then
+        return any(iter(members), m => m.key = key)
+    return false
+
+function jsonObject(j: JValue): Result[TiledObject, String]
+    if not (j is JObject(_)) then
+        return Err("an object is not a JSON object: {toString(j)}")
+    var o := TiledObject(
+        id: try integerOf(j, "id"),
+        name: textOf(j, "name"),
+        class: classOf(j),
+        x: realOf(j, "x"),
+        y: realOf(j, "y"),
+        width: realOf(j, "width"),
+        height: realOf(j, "height"),
+        properties: jsonProperties(j),
+        template: textOf(j, "template"),
+    )
+    if hasMember(j, "gid") then
+        let gid := field(j, "gid")
+        o.gid := asInteger(gid).getOr(-1)
+        if o.gid < 0 or o.gid > LastGid then
+            return Err("object gid is not a tile number: {toString(gid)}")
+        add(var o.given, ObjectField.Gid)
+    if hasMember(j, "name") then
+        add(var o.given, ObjectField.Name)
+    if hasMember(j, "class") or hasMember(j, "type") then
+        add(var o.given, ObjectField.Class)
+    if hasMember(j, "width") then
+        add(var o.given, ObjectField.Width)
+    if hasMember(j, "height") then
+        add(var o.given, ObjectField.Height)
+    return Ok(o)
+
+{ The `count` cells in the member `data` of a layer or a chunk. }
+function jsonCells(
+    j: JValue,
+    encoding: String,
+    compression: String,
+    count: Integer,
+    what: String,
+): Result[List[Integer], String]
+    if not hasMember(j, "data") then
+        return Err("{what} has no data")
+    case field(j, "data") of
+        JArray(numbers):
+            var gids: List[Integer] := []
+            for v in numbers do
+                let gid := asInteger(v).getOr(-1)
+                if gid < 0 or gid > LastGid then
+                    return Err("{what}: not a tile number: {toString(v)}")
+                add(var gids, gid)
+            return counted(gids, count, what)
+        JString(text):
+            return decoded(
+                text,
+                encoding: if encoding = "" then "base64" else encoding,
+                compression: compression,
+                count: count,
+                what: what,
+            )
+        else:
+            return Err("{what}: the data is not a list")
+
+function jsonTileLayer(j: JValue, name: String): Result[TileLayer, String]
+    let what := "layer {name}"
+    var layer := TileLayer(
+        name: name,
+        width: try integerOf(j, "width"),
+        height: try integerOf(j, "height"),
+        gids: [],
+        properties: jsonProperties(j),
+    )
+    let encoding := textOf(j, "encoding")
+    let compression := textOf(j, "compression")
+    if field(j, "chunks") is JArray(list) then
+        var chunks: List[Chunk] := []
+        for c in list do
+            var chunk := Chunk(
+                x: try integerOf(c, "x"),
+                y: try integerOf(c, "y"),
+                width: try integerOf(c, "width"),
+                height: try integerOf(c, "height"),
+                gids: [],
+            )
+            _ := try checkSize(what, chunk.width, height: chunk.height)
+            let count := chunk.width * chunk.height
+            chunk.gids := try jsonCells(
+                c,
+                encoding,
+                compression: compression,
+                count: count,
+                what: what,
+            )
+            add(var chunks, chunk)
+        return joined(layer, chunks, what)
+    _ := try checkSize(what, layer.width, height: layer.height)
+    let count := layer.width * layer.height
+    layer.gids := try jsonCells(j, encoding, compression: compression, count: count, what: what)
+    return Ok(layer)
+
+{ `m` with the layers in the list `layers` added, their names after `prefix`. }
+function withJsonLayers(m: TiledMap, layers: JValue, prefix: String): Result[TiledMap, String]
+    for c in items(layers) do
+        let name := "{prefix}{textOf(c, "name")}"
+        case textOf(c, "type") of
+            "tilelayer":
+                add(var m.layers, try jsonTileLayer(c, name))
+            "objectgroup":
+                var objects: List[TiledObject] := []
+                for o in items(field(c, "objects")) do
+                    add(var objects, try jsonObject(o))
+                let layer := ObjectLayer(
+                    name: name,
+                    objects: objects,
+                    properties: jsonProperties(c),
+                )
+                add(var m.layers, layer)
+            "group":
+                m := try withJsonLayers(m, field(c, "layers"), "{name}/")
+            "imagelayer":
+                add(var m.skipped, "image layer {name}")
+            else:
+                pass
+    return Ok(m)
+
+{ Parses a whole Tiled JSON map (.tmj or .json). }
+export function parseTiledJson(text: String): Result[TiledMap, String]
+    let parsed := Json.parse(text)
+    if parsed is Err(message) then
+        return Err("not a Tiled map: {message}")
+    let j := parsed.get()
+    if not hasMember(j, "layers") or not hasMember(j, "tilewidth") then
+        return Err("not a Tiled map (no layers or tilewidth)")
+    let orientation := asString(field(j, "orientation")).getOr("orthogonal")
+    if orientation <> "orthogonal" then
+        return Err("only orthogonal maps are supported, not {orientation}")
+    var m := TiledMap(
+        version: textOf(j, "version"),
+        infinite: asBoolean(field(j, "infinite")).getOr(false),
+        width: try integerOf(j, "width"),
+        height: try integerOf(j, "height"),
+        tileWidth: try integerOf(j, "tilewidth"),
+        tileHeight: try integerOf(j, "tileheight"),
+        properties: jsonProperties(j),
+    )
+    _ := try checkSize("the map", m.width, height: m.height)
+    for t in items(field(j, "tilesets")) do
+        add(var m.tilesets, try jsonTileset(t))
+    return withJsonLayers(m, field(j, "layers"), "")
+
+{ --------------------------------------------------------------- the files it names }
+
+{ The file `name` that a file in `folder` names. }
+function inFolder(folder: String, name: String): String
+    return normalized(joinPath(folder, rest: name))
+
+{ The text of the file at `path`, a `what` that the map calls `name`. }
+function readNamed(path: String, name: String, what: String): Result[String, String]
+    if not isFile(path) then
+        return Err("can't find the {what} {name} (looked for {path})")
+    return Ok(fromBytes(try readWhole(path)))
+
+function isXml(text: String): Boolean
+    return startsWith(trim(text), prefix: "<")
+
+{ The tileset in the external file (`.tsx`, or JSON `.tsj`) that `t` names. Its `firstgid`
+  and `source` stay as the map has them. }
+function externalTileset(t: Tileset, folder: String): Result[Tileset, String]
+    let text := try readNamed(inFolder(folder, name: t.source), name: t.source, what: "tileset")
+    var read := Tileset()
+    if isXml(text) then
+        case Xml.parse(text) of
+            Err(message):
+                return Err("tileset {t.source} is not valid XML: {message}")
+            Ok(doc):
+                if tag(doc.root) <> "tileset" then
+                    return Err("tileset {t.source} is not a tileset")
+                read := try xmlTileset(doc.root)
+    else
+        case Json.parse(text) of
+            Err(message): return Err("tileset {t.source} is not valid JSON: {message}")
+            Ok(j): read := try jsonTileset(j)
+    read.firstGid := t.firstGid
+    read.source := t.source
+    return Ok(read)
+
+function readTemplate(folder: String, name: String): Result[Template, String]
+    let text := try readNamed(inFolder(folder, name: name), name: name, what: "object template")
+    let what := "object template {name}"
+    var tileset := Tileset()
+    var found: Option[TiledObject] := None
+    if isXml(text) then
+        case Xml.parse(text) of
+            Err(message):
+                return Err("{what} is not valid XML: {message}")
+            Ok(doc):
+                if tag(doc.root) <> "template" then
+                    return Err("{what} is not a template")
+                for t in children(doc.root, "tileset") do
+                    tileset := try xmlTileset(t)
+                for o in children(doc.root, "object") do
+                    found := Some(try xmlObject(o))
+    else
+        case Json.parse(text) of
+            Err(message):
+                return Err("{what} is not valid JSON: {message}")
+            Ok(j):
+                if hasMember(j, "object") then
+                    found := Some(try jsonObject(field(j, "object")))
+                if hasMember(j, "tileset") then
+                    tileset := try jsonTileset(field(j, "tileset"))
+    if found is Some(o) then
+        return Ok(Template(object: o, tileset: tileset))
+    return Err("{what} has no object")
+
+{ The gid of a template's tile in the map: the template counts from its own tileset, the
+  map has the same tileset somewhere else. Flip flags are kept. }
+function mapGid(
+    m: TiledMap,
+    t: Template,
+    folder: String,
+    name: String,
+): Result[Integer, String]
+    let gid := t.object.gid
+    if gid = 0 or t.tileset.source = "" then
+        return Ok(gid)
+    let what := "object template {name}"
+    let templateFolder := dirName(inFolder(folder, name: name))
+    let wanted := absolute(inFolder(templateFolder, name: t.tileset.source))
+    let local := (gid and IdMask) - t.tileset.firstGid
+    if local < 0 then
+        return Err("{what} has a tile outside its tileset")
+    for s in m.tilesets do
+        if s.source <> "" and absolute(inFolder(folder, name: s.source)) = wanted then
+            let id := s.firstGid + local
+            if id < 0 or id > IdMask then
+                return Err("{what} has a tile outside the map's gid range")
+            return Ok((gid and (IdMask xor LastGid)) or id)
+    return Err("{what} uses tileset {t.tileset.source} that isn't listed in the map")
+
+function absolute(path: String): String
+    return normalized(joinPath(currentDir(), rest: path))
+
+{ `o` with what its template `t` has and the object doesn't set itself: name, class, size,
+  properties and the tile. The object keeps its `template`. }
+function filledIn(
+    o: TiledObject,
+    t: Template,
+    m: TiledMap,
+    folder: String,
+): Result[TiledObject, String]
+    if not (ObjectField.Name in o.given) then
+        o.name := t.object.name
+    if not (ObjectField.Class in o.given) then
+        o.class := t.object.class
+    if not (ObjectField.Width in o.given) then
+        o.width := t.object.width
+    if not (ObjectField.Height in o.given) then
+        o.height := t.object.height
+    if not (ObjectField.Gid in o.given) then
+        o.gid := try mapGid(m, t, folder, name: o.template)
+    for p in t.object.properties do
+        if not any(iter(o.properties), q => q.name = p.name) then
+            add(var o.properties, p)
+            add(var o.inherited, p)
+    return Ok(o)
+
+{ `m` with the external tilesets and object templates it names read, looking in
+  `folder`. }
+export function withNamedFiles(m: TiledMap, folder: String): Result[TiledMap, String]
+    for i := 0 to length(m.tilesets) - 1 do
+        if m.tilesets[i].source <> "" then
+            m.tilesets[i] := try externalTileset(m.tilesets[i], folder)
+    var templates: Map[String, Template] := [:]
+    for i := 0 to length(m.layers) - 1 do
+        if m.layers[i] is ObjectLayer(l) then
+            var layer := l
+            for k := 0 to length(layer.objects) - 1 do
+                let name := layer.objects[k].template
+                if name = "" then
+                    continue
+                if not (name in templates) then
+                    templates[name] := try readTemplate(folder, name: name)
+                layer.objects[k] := try filledIn(layer.objects[k], templates[name], m, folder)
+            m.layers[i] := layer
+    return Ok(m)
+
+{ ---------------------------------------------------------------- finding things }
+
+{ The value of the property `name`, "" when there is none. }
+export function propertyValue(properties: List[Property], name: String): String
+    for p in properties do
+        if p.name = name then
+            return p.value
+    return ""
+
+{ The tile layer called `name`, `m.layerName` when that is empty, and then the first one. }
+export function tileLayer(m: TiledMap, name: String := ""): Result[TileLayer, String]
+    let wanted := if name <> "" then name else m.layerName
+    for l in m.layers do
+        if l is TileLayer(t) and (wanted = "" or t.name = wanted) then
+            return Ok(t)
+    if wanted = "" then
+        return Err("the map has no tile layer")
+    return Err("the map has no tile layer {wanted}")
+
+{ The object layer called `name`, or the first one. }
+export function objectLayer(m: TiledMap, name: String := ""): Result[ObjectLayer, String]
+    for l in m.layers do
+        if l is ObjectLayer(o) and (name = "" or o.name = name) then
+            return Ok(o)
+    if name = "" then
+        return Err("the map has no object layer")
+    return Err("the map has no object layer {name}")
+
+{ The classes of all objects in the map, sorted: an object's class number is its place in
+  this list. }
+export function objectClasses(m: TiledMap): List[String]
+    var classes: List[String] := []
+    for l in m.layers do
+        if l is ObjectLayer(layer) then
+            for o in layer.objects do
+                if o.class <> "" and not (o.class in classes) then
+                    add(var classes, o.class)
+    sort(var classes)
+    return classes
+
+{ The place of the tileset `m.tilesetName` names, or of the first. }
+export function tilesetIndex(m: TiledMap): Result[Integer, String]
+    if length(m.tilesets) = 0 then
+        return Err("the map has no tileset")
+    for i := 0 to length(m.tilesets) - 1 do
+        if m.tilesetName = "" or m.tilesets[i].name = m.tilesetName then
+            return Ok(i)
+    return Err("the map has no tileset {m.tilesetName}")

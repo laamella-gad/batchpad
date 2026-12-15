@@ -1,0 +1,99 @@
+unit SourceTest
+
+{ Tests of `Listing`, `AsmOut` and `COut`: the source files of CharPad and SpritePad
+  projects. Run them from the repository's root: `pst test pasthon/tests`. }
+
+uses (
+    AsmOut from "..", Binio from "..", COut from "..", Ctm from "..", InOut from "..",
+    Listing from "..", RawBin from "..", Spd from "..", Strings
+)
+
+function charPad(): Project
+    return parseCtm(readWhole("tests/files/ctm9/mctext_pertile.ctm").get()).get()
+
+function spritePad(): SpriteProject
+    return parseSpd(readWhole("tests/files/spd5/tiles_anims.spd").get()).get()
+
+function asmOf(l: SourceListing, d: Dialect, o: SourceOptions): String
+    return fromBytes(toAsm(l, d, "", o).get())
+
+function has(text, piece: String): Boolean
+    return find(text, sub: piece).isSome()
+
+test "asm: the tags of the tiles in every dialect"
+    let o := SourceOptions(parts: ["tile-tags"], prefix: "p_")
+    let l := listing(charPad(), o).get()
+    let starts := [
+        "\np_chartileset_tag_data\n.byte $",
+        "\np_chartileset_tag_data\n!byte $",
+        "\np_chartileset_tag_data:\n.byte $",
+        "\np_chartileset_tag_data:\n.byte $",
+    ]
+    for i := 0 to 3 do
+        assert has(asmOf(l, Dialect(i), o), starts[i]), DialectNames[i]
+    assert has(asmOf(l, Dialect.KickAssembler, o), "\n.const p_map_wid = 6\n")
+    assert has(asmOf(l, Dialect.Tass64, o), "\np_map_wid = 6\n")
+
+test "asm: split cells, addresses and names"
+    let o := SourceOptions(
+        parts: ["map", "tile-names"],
+        org: [PartAddress(part: "map", address: $4000)],
+        bin: BinOptions(cells: CellFormat.Bits16),
+    )
+    let text := asmOf(listing(charPad(), o).get(), Dialect.Tass64, o)
+    assert has(text, "\naddr_map_data_lo = $4000\n")
+    assert has(text, "\n* = addr_map_data_lo\nmap_data_lo\n.byte $01,$02,$03,$01")
+    assert has(text, "\nmap_data_hi\n.byte $00,$00")
+    assert has(text, "\n; \"box\"\n.byte $62,$6f,$78,$00\n")
+
+test "asm: a jump table of tile events, with a routine for each"
+    let o := SourceOptions(parts: ["tile-events"])
+    let text := asmOf(listing(charPad(), o).get(), Dialect.Tass64, o)
+    assert has(
+        text,
+        "\n.word chtl_empty_event, chtl_solid_event, chtl_box_event, chtl_bands_event\n",
+    )
+    assert has(text, "\nchtl_box_event\nrts\n")
+
+test "mistakes in the options are errors"
+    let p := charPad()
+    assert listing(p, SourceOptions(parts: ["sprites"])) = Err("a CharPad project has no part sprites")
+    assert listing(p, SourceOptions(parts: ["map", "map"])) = Err("map is named twice")
+    let org := [PartAddress(part: "chars", address: 0)]
+    let o := SourceOptions(parts: ["map"], org: org)
+    assert listing(p, o) = Err("--org chars: the output has no such part")
+    assert checkSegment(Dialect.Acme, "X") = Err("--segment is for ca65 and kickass, not acme")
+    assert checkPrefix("1a") = Err("--prefix 1a is not the start of a C name")
+
+test "C: a source and its header"
+    let o := SourceOptions(parts: ["map", "tile-names"])
+    let made := toC(listing(charPad(), o).get(), "level.h", sourceName: "level.c", o: o).get()
+    let source := fromBytes(made.source)
+    let header := fromBytes(made.header)
+    assert has(source, "\n#include \"level.h\"\n")
+    assert has(source, "\n__export const unsigned char map_data[] = \{\n    0x01,0x02,0x03,")
+    assert has(source, "&chartileset_names_data[0], &chartileset_names_data[6],")
+    assert has(
+        header,
+        "#ifndef BATCHPAD_LEVEL_H\n#define BATCHPAD_LEVEL_H\n#pragma compile(\"level.c\")\n",
+    )
+    assert has(header, "\nextern const unsigned char map_data[];\n")
+    assert has(header, "\n#define map_wid 6\n")
+
+test "C: an address puts the part in a region of its size"
+    let org := [PartAddress(part: "map", address: $C000)]
+    let o := SourceOptions(parts: ["map"], org: org)
+    let made := toC(listing(charPad(), o).get(), "", sourceName: "-", o: o).get()
+    let text := fromBytes(made.source)
+    assert has(text, "\n#pragma region(reg_map_data, 0xc000, 0xc012, , , \{sec_map_data})\n")
+    let late := SourceOptions(parts: ["map"], org: [PartAddress(part: "map", address: $FFFE)])
+    assert toC(listing(charPad(), late).get(), "", sourceName: "-", o: late).isErr()
+
+test "sprites: a label per image, lists per animation"
+    let p := spritePad()
+    let o := SourceOptions()
+    let text := asmOf(listing(p, o).get(), Dialect.Tass64, o)
+    assert has(text, "\nspriteset_data\nsprite_image_0\n.byte $")
+    assert has(text, "\nsprite_count = {length(p.sprites)}\n")
+    for name in ["from", "to", "timereload", "attrib"] do
+        assert has(text, "\nsprite_anims_{name}\n.byte $"), name

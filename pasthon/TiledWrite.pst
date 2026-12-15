@@ -1,0 +1,255 @@
+unit TiledWrite
+
+{ Writing Tiled maps: TMX and JSON, with CSV data, finite and orthogonal. }
+
+uses Info, Json, Strings, Tiled, Xml
+
+const
+    { The version of the format we write. }
+    WriterVersion = "1.10"
+
+{ What an object has that its template doesn't. }
+function ownProperties(o: TiledObject): List[Property]
+    return for p in o.properties do if p in o.inherited then continue else p
+
+{ Whether `o` is written with its `field`: one from the template stays out. }
+function writes(o: TiledObject, field: ObjectField): Boolean
+    return o.template = "" or field in o.given
+
+{ ------------------------------------------------------------------------- JSON }
+
+procedure put(var j: List[Member], key: String, value: JValue)
+    add(var j, Member(key: key, value: value))
+
+function propertyJson(p: Property): JValue
+    var value: JValue := JString(p.value)
+    case p.kind of
+        "int", "object":
+            if parseInteger(p.value) is Ok(n) then
+                value := number(n)
+        "float":
+            if parseReal(p.value) is Ok(x) then
+                value := number(x)
+        "bool":
+            value := JBoolean(p.value = "true")
+        else:
+            pass
+    var j: List[Member] := []
+    put(var j, "name", JString(p.name))
+    put(var j, "type", JString(p.kind))
+    put(var j, "value", value)
+    return JObject(j)
+
+procedure putProperties(var j: List[Member], properties: List[Property])
+    if length(properties) > 0 then
+        put(var j, "properties", JArray(for p in properties do propertyJson(p)))
+
+function tilesetJson(t: Tileset): JValue
+    var j: List[Member] := []
+    put(var j, "firstgid", number(t.firstGid))
+    if t.source <> "" then
+        put(var j, "source", JString(t.source))
+        return JObject(j)
+    put(var j, "name", JString(t.name))
+    put(var j, "tilewidth", number(t.tileWidth))
+    put(var j, "tileheight", number(t.tileHeight))
+    put(var j, "tilecount", number(t.tileCount))
+    put(var j, "columns", number(t.columns))
+    put(var j, "spacing", number(t.spacing))
+    put(var j, "margin", number(t.margin))
+    put(var j, "image", JString(t.image))
+    put(var j, "imagewidth", number(t.imageWidth))
+    put(var j, "imageheight", number(t.imageHeight))
+    if length(t.tiles) > 0 then
+        var tiles: List[JValue] := []
+        for k in t.tiles do
+            var tile: List[Member] := []
+            put(var tile, "id", number(k.id))
+            if k.class <> "" then
+                put(var tile, "class", JString(k.class))
+            putProperties(var tile, k.properties)
+            add(var tiles, JObject(tile))
+        put(var j, "tiles", JArray(tiles))
+    return JObject(j)
+
+function objectJson(o: TiledObject): JValue
+    var j: List[Member] := []
+    put(var j, "id", number(o.id))
+    put(var j, "x", number(o.x))
+    put(var j, "y", number(o.y))
+    put(var j, "visible", JBoolean(true))
+    put(var j, "rotation", number(0))
+    if writes(o, ObjectField.Name) then
+        put(var j, "name", JString(o.name))
+    if writes(o, ObjectField.Class) then
+        put(var j, "class", JString(o.class))
+    if writes(o, ObjectField.Width) then
+        put(var j, "width", number(o.width))
+    if writes(o, ObjectField.Height) then
+        put(var j, "height", number(o.height))
+    if o.gid <> 0 and writes(o, ObjectField.Gid) then
+        put(var j, "gid", number(o.gid))
+    if o.template <> "" then
+        put(var j, "template", JString(o.template))
+    putProperties(var j, ownProperties(o))
+    return JObject(j)
+
+function layerJson(l: Layer, id: Integer): JValue
+    let name := case l of
+        TileLayer(t): t.name
+        ObjectLayer(o): o.name
+    var j: List[Member] := []
+    put(var j, "id", number(id))
+    put(var j, "name", JString(name))
+    put(var j, "visible", JBoolean(true))
+    put(var j, "opacity", number(1))
+    put(var j, "x", number(0))
+    put(var j, "y", number(0))
+    case l of
+        TileLayer(t):
+            put(var j, "type", JString("tilelayer"))
+            put(var j, "width", number(t.width))
+            put(var j, "height", number(t.height))
+            put(var j, "data", JArray(for gid in t.gids do number(gid)))
+            putProperties(var j, t.properties)
+        ObjectLayer(o):
+            put(var j, "type", JString("objectgroup"))
+            put(var j, "draworder", JString("topdown"))
+            put(var j, "objects", JArray(for e in o.objects do objectJson(e)))
+            putProperties(var j, o.properties)
+    return JObject(j)
+
+{ `m` as a Tiled JSON map. }
+export function toTiledJson(m: TiledMap): List[Byte]
+    let count := length(m.layers)
+    var j: List[Member] := []
+    put(var j, "type", JString("map"))
+    put(var j, "version", JString(WriterVersion))
+    put(var j, "orientation", JString("orthogonal"))
+    put(var j, "renderorder", JString("right-down"))
+    put(var j, "infinite", JBoolean(false))
+    put(var j, "width", number(m.width))
+    put(var j, "height", number(m.height))
+    put(var j, "tilewidth", number(m.tileWidth))
+    put(var j, "tileheight", number(m.tileHeight))
+    put(var j, "nextlayerid", number(count + 1))
+    put(var j, "nextobjectid", number(1))
+    put(var j, "tilesets", JArray(for t in m.tilesets do tilesetJson(t)))
+    put(var j, "layers", JArray(for i := 0 to count - 1 do layerJson(m.layers[i], i + 1)))
+    putProperties(var j, m.properties)
+    return bytes("{prettyJson(JObject(j))}\n")
+
+{ -------------------------------------------------------------------------- TMX }
+
+procedure writeNumber(var w: XmlWriter, name: String, n: Integer)
+    writeAttribute(var w, name, value: "{n}")
+
+procedure writeProperties(var w: XmlWriter, properties: List[Property])
+    if length(properties) = 0 then
+        return
+    writeStart(var w, "properties")
+    for p in properties do
+        writeStart(var w, "property")
+        writeAttribute(var w, "name", value: p.name)
+        writeAttribute(var w, "type", value: p.kind)
+        writeAttribute(var w, "value", value: p.value)
+        writeEnd(var w)
+    writeEnd(var w)
+
+procedure writeTileset(var w: XmlWriter, t: Tileset)
+    writeStart(var w, "tileset")
+    writeNumber(var w, "firstgid", t.firstGid)
+    if t.source <> "" then
+        writeAttribute(var w, "source", value: t.source)
+    else
+        writeAttribute(var w, "name", value: t.name)
+        writeNumber(var w, "tilewidth", t.tileWidth)
+        writeNumber(var w, "tileheight", t.tileHeight)
+        writeNumber(var w, "tilecount", t.tileCount)
+        writeNumber(var w, "columns", t.columns)
+        writeNumber(var w, "spacing", t.spacing)
+        writeNumber(var w, "margin", t.margin)
+        if t.image <> "" then
+            writeStart(var w, "image")
+            writeAttribute(var w, "source", value: t.image)
+            writeNumber(var w, "width", t.imageWidth)
+            writeNumber(var w, "height", t.imageHeight)
+            writeEnd(var w)
+        for k in t.tiles do
+            writeStart(var w, "tile")
+            writeNumber(var w, "id", k.id)
+            if k.class <> "" then
+                writeAttribute(var w, "class", value: k.class)
+            writeProperties(var w, k.properties)
+            writeEnd(var w)
+    writeEnd(var w)
+
+procedure writeTileLayer(var w: XmlWriter, l: TileLayer, id: Integer)
+    writeStart(var w, "layer")
+    writeNumber(var w, "id", id)
+    writeAttribute(var w, "name", value: l.name)
+    writeNumber(var w, "width", l.width)
+    writeNumber(var w, "height", l.height)
+    writeProperties(var w, l.properties)
+    writeStart(var w, "data")
+    writeAttribute(var w, "encoding", value: "csv")
+    let rows := (for y := 0 to l.height - 1 do join(
+        for x := 0 to l.width - 1 do "{l.gids[y * l.width + x]}",
+        separator: ",",
+    ))
+    writeText(var w, "\n{join(rows, separator: ",\n")}\n")
+    writeEnd(var w)
+    writeEnd(var w)
+
+procedure writeObject(var w: XmlWriter, o: TiledObject)
+    writeStart(var w, "object")
+    writeNumber(var w, "id", o.id)
+    if o.template <> "" then
+        writeAttribute(var w, "template", value: o.template)
+    if writes(o, ObjectField.Name) then
+        writeAttribute(var w, "name", value: o.name)
+    if writes(o, ObjectField.Class) then
+        writeAttribute(var w, "class", value: o.class)
+    if o.gid <> 0 and writes(o, ObjectField.Gid) then
+        writeNumber(var w, "gid", o.gid)
+    writeAttribute(var w, "x", value: "{o.x}")
+    writeAttribute(var w, "y", value: "{o.y}")
+    if writes(o, ObjectField.Width) then
+        writeAttribute(var w, "width", value: "{o.width}")
+    if writes(o, ObjectField.Height) then
+        writeAttribute(var w, "height", value: "{o.height}")
+    writeProperties(var w, ownProperties(o))
+    writeEnd(var w)
+
+{ `m` as a TMX map. }
+export function toTmx(m: TiledMap): List[Byte]
+    var w := xmlWriter()
+    writeStart(var w, "map")
+    writeAttribute(var w, "version", value: WriterVersion)
+    writeAttribute(var w, "orientation", value: "orthogonal")
+    writeAttribute(var w, "renderorder", value: "right-down")
+    writeNumber(var w, "width", m.width)
+    writeNumber(var w, "height", m.height)
+    writeNumber(var w, "tilewidth", m.tileWidth)
+    writeNumber(var w, "tileheight", m.tileHeight)
+    writeNumber(var w, "infinite", 0)
+    writeNumber(var w, "nextlayerid", length(m.layers) + 1)
+    writeNumber(var w, "nextobjectid", 1)
+    writeProperties(var w, m.properties)
+    for t in m.tilesets do
+        writeTileset(var w, t)
+    for i := 0 to length(m.layers) - 1 do
+        case m.layers[i] of
+            TileLayer(t):
+                writeTileLayer(var w, t, i + 1)
+            ObjectLayer(o):
+                writeStart(var w, "objectgroup")
+                writeNumber(var w, "id", i + 1)
+                writeAttribute(var w, "name", value: o.name)
+                writeProperties(var w, o.properties)
+                for e in o.objects do
+                    writeObject(var w, e)
+                writeEnd(var w)
+    writeEnd(var w)
+    { What was just written always reads back; that way it can be indented. }
+    return bytes("{toString(Xml.parse(written(w)).get(), indent: " ")}\n")

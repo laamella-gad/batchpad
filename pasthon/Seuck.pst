@@ -1,0 +1,320 @@
+unit Seuck
+
+{ SEUCK (Shoot 'em Up Construction Kit) files: `.A` sprites as sprite projects, `.B`
+  backgrounds as CharPad projects. The layouts are described in docs/import-export.md under
+  SEUCK; the rules follow CharPad Pro 3.88's loader and saver (a `.B` is not checked for its
+  signature, only its size). Also `.P00` files (PC64 container) and the "save all data" `.I`
+  file, which holds both a background and the sprites. }
+
+uses Ctm, RawBin, RawImport, Spd, Strings
+
+const
+    { 127 sprites of 64 bytes after 2 bytes. }
+    export SeuckASize = 8130
+    export SeuckBSize = 9596
+
+    { $900 to $fff9 after the 2 byte signature. }
+    export SeuckISize = 63228
+    SpriteCount = 127
+    MapWidth = 8
+    MapHeight = 512
+
+    { CharPad 1.7's "sideways SEUCK mod" map. }
+    SidewaysWidth = 819
+    SidewaysHeight = 5
+    TileCount = 128
+    CharCount = 254
+    TileCells = 25
+    P00HeaderSize = 26
+
+    { SEUCK's memory, which a `.I` file holds from `MapAt` on: the map, tile colours and
+      tiles up to `MapEnd`, the sprites, and the chars with the 10 bytes after them. }
+    MapAt = $900
+    TileColoursAt = $1900
+    TileColoursEnd = $1980
+    TilesAt = $1A00
+    MapEnd = $2680
+    SpritesAt = $C000
+    CharsAt = $F800
+    CharsEnd = $FFF0
+    MemoryEnd = $FFFA
+
+type
+    { What a `.P00` file holds. }
+    export P00 = record
+        export name: String
+        { The letter a SEUCK file name ends in, upper case, or empty for another name. }
+        export kind: String
+        export header: List[Byte]
+        export body: List[Byte]
+
+function part(data: List[Byte], start: Integer, count: Integer): List[Byte]
+    return for i := start to start + count - 1 do data[i]
+
+{ ------------------------------------------------------------------------- .P00 }
+
+{ PC64 container: "C64File", $00, a 16 byte name, $00, record size. }
+export function isP00(data: List[Byte]): Boolean
+    return length(data) >= P00HeaderSize and part(data, 0, count: 8) = bytes("C64File\0")
+
+{ The name stored in a `.P00` header, without trailing padding, and the file after the
+  header. }
+export function unwrapP00(data: List[Byte]): P00
+    var name := part(data, 8, count: 16)
+    let padding: List[Byte] := [32, 0, $A0]
+    while length(name) > 0 and name[length(name) - 1] in padding do
+        removeLast(var name)
+    let size := length(name)
+    var kind := ""
+    if size >= 2 and name[size - 2] = 46 then
+        let letter := upperCase(fromBytes([name[size - 1]]))
+        if letter >= "A" and letter <= "I" then
+            kind := letter
+    return P00(
+        name: fromBytes(name),
+        kind: kind,
+        header: part(data, 0, count: P00HeaderSize),
+        body: part(data, P00HeaderSize, count: length(data) - P00HeaderSize),
+    )
+
+{ --------------------------------------------------------------------------- .A }
+
+{ 127 sprites of 64 bytes after a 2 byte signature; the 64th byte is `000M CCCC`. Like both
+  SpritePad and CharPad, this doesn't check the signature. }
+export function parseSeuckA(data: List[Byte]): Result[SpriteProject, String]
+    if length(data) <> SeuckASize then
+        return Err(wrongSize("sprite file", length(data), expected: SeuckASize))
+    var p := importedSpd()
+    for i := 0 to SpriteCount - 1 do
+        var s := Sprite(attributes: seuckToSpritePad(data[2 + 64 * i + 63]))
+        for j := 0 to 62 do
+            s.data[j] := data[2 + 64 * i + j]
+        add(var p.sprites, s)
+    return Ok(p)
+
+function wrongSize(what: String, size: Integer, expected: Integer): String
+    return "not a SEUCK {what}: {size} bytes, expected {expected}"
+
+{ Formats `p` as a SEUCK sprite file, padded with empty sprites to 127. Leaves out what it
+  can't hold, with a line in `leftOut` for each. An `Err` for more than 127 sprites or
+  none. }
+export function toSeuckA(
+    p: SpriteProject,
+    var leftOut: List[String],
+): Result[List[Byte], String]
+    let count := length(p.sprites)
+    if count = 0 then
+        return Err("a SEUCK sprite file needs a sprite")
+    if count > SpriteCount then
+        return Err("a SEUCK sprite file holds 127 sprites, not {count}")
+    var data: List[Byte] := [66, 0]
+    for s in p.sprites do
+        for b in s.data do
+            add(var data, b)
+        add(var data, attributeByte(s, SpriteAttribStyle.Seuck))
+    while length(data) < SeuckASize do
+        add(var data, 0)
+    if any(iter(p.sprites), s => (s.attributes and $70) <> 0) then
+        add(var leftOut, "sprite expansion and overlay (SEUCK has no such bits)")
+    if length(p.tiles) > 0 then
+        add(var leftOut, "{length(p.tiles)} tile(s) (SEUCK sprites have none)")
+    if length(p.spriteAnims) > 0 or length(p.tileAnims) > 0 then
+        add(var leftOut, "animations")
+    return Ok(data)
+
+{ --------------------------------------------------------------------------- .B }
+
+{ The place in a project's map of cell `k` of the file: the file's first row is at the
+  bottom. Sideways maps are stored as columns from right to left, each from bottom to
+  top. }
+function mapPlace(k: Integer, sideways: Boolean): Integer
+    if sideways then
+        let x := SidewaysWidth - 1 - k div SidewaysHeight
+        return (SidewaysHeight - 1 - k mod SidewaysHeight) * SidewaysWidth + x
+    return (MapHeight - 1 - k div MapWidth) * MapWidth + k mod MapWidth
+
+{ A background as a CharPad project: multicolour text, colours per tile, 128 tiles of 5 x 5
+  and 254 chars; the map is 8 x 512. `sideways` reads CharPad 1.7's "sideways SEUCK mod"
+  files instead: an 819 x 5 map. }
+export function parseSeuckB(
+    data: List[Byte],
+    sideways: Boolean := false,
+): Result[Project, String]
+    if length(data) <> SeuckBSize then
+        return Err(wrongSize("background", length(data), expected: SeuckBSize))
+    var p := importedCtm()
+    p.colouring := ColouringMethod.PerTile
+    p.tileSystem := true
+    p.tileWidth := 5
+    p.tileHeight := 5
+    p.mapWidth := if sideways then SidewaysWidth else MapWidth
+    p.mapHeight := if sideways then SidewaysHeight else MapHeight
+    let cellCount := p.mapWidth * p.mapHeight
+    p.map := for i := 1 to cellCount do 0
+    for k := 0 to cellCount - 1 do
+        p.map[mapPlace(k, sideways)] := UInt16(data[2 + k])
+    let coloursAt := 2 + TileColoursAt - MapAt
+    let tilesAt := 2 + TilesAt - MapAt
+    for i := 0 to TileCount - 1 do
+        let cells := part(data, tilesAt + i * TileCells, count: TileCells)
+        var t := Tile(cells: for c in cells do UInt16(c))
+        let colour := data[coloursAt + i]
+        t.colours[0] := if sideways then colour else colour and $0F
+        add(var p.tiles, t)
+    let charsAt := 2 + MapEnd - MapAt
+    for i := 0 to CharCount - 1 do
+        var c := CharDef()
+        for j := 0 to 7 do
+            c.data[j] := data[charsAt + 8 * i + j]
+        add(var p.chars, c)
+    if sideways then
+        { What CharPad 1.7 sets on loading one. }
+        p.chipColours[0] := $0B
+        p.chipColours[1] := $00
+        p.chipColours[2] := $01
+        p.colours[0] := $0D
+    return Ok(p)
+
+{ Why `p` can't be a SEUCK background. }
+function problem(p: Project, sideways: Boolean): Option[String]
+    let tiles := length(p.tiles)
+    let chars := length(p.chars)
+    if not p.tileSystem or tiles = 0 then
+        return Some("a SEUCK background needs tiles (128, 5 x 5)")
+    if p.tileWidth <> 5 or p.tileHeight <> 5 then
+        return Some("the tiles must be 5 x 5, not {p.tileWidth} x {p.tileHeight}")
+    if p.colouring <> ColouringMethod.PerTile then
+        return Some("the colouring must be per tile")
+    let width := if sideways then SidewaysWidth else MapWidth
+    let height := if sideways then SidewaysHeight else MapHeight
+    if p.mapWidth <> width or p.mapHeight <> height then
+        let size := "{p.mapWidth} x {p.mapHeight}"
+        return Some("the map must be {width} x {height}, not {size}")
+    if sideways then
+        if p.displayMode <> DisplayMode.MulticolourText then
+            return Some("the display mode must be multicolour text")
+        if tiles > TileCount then
+            return Some("at most 128 tiles, not {tiles}")
+        if chars > CharCount then
+            return Some("at most 254 chars, not {chars}")
+    else
+        if tiles <> TileCount then
+            return Some("the project needs 128 tiles, not {tiles}")
+        if chars <> CharCount then
+            return Some("the project needs 254 chars, not {chars}")
+    for v in p.map do
+        if v > 255 then
+            return Some("map cell {v} doesn't fit in a byte")
+    for t in p.tiles do
+        for c in t.cells do
+            if c > 255 then
+                return Some("tile cell {c} doesn't fit in a byte")
+    return None
+
+{ Formats `p` as a SEUCK background. As CharPad Pro does, the project must have exactly 128
+  tiles of 5 x 5, colours per tile, 254 chars and an 8 x 512 map; `sideways` (CharPad 1.7's
+  rule) takes an 819 x 5 map and at most 128 tiles and 254 chars, padded with zeros, in
+  multicolour text mode. An `Err` says what doesn't fit. }
+export function toSeuckB(
+    p: Project,
+    sideways: Boolean,
+    var leftOut: List[String],
+): Result[List[Byte], String]
+    if problem(p, sideways) is Some(message) then
+        return Err(message)
+    var data: List[Byte] := for i := 1 to SeuckBSize do 0
+    data[0] := 66
+    for k := 0 to length(p.map) - 1 do
+        data[2 + k] := Byte(p.map[mapPlace(k, sideways)])
+    for i := 0 to length(p.tiles) - 1 do
+        data[2 + TileColoursAt - MapAt + i] := p.tiles[i].colours[0]
+        for j := 0 to TileCells - 1 do
+            data[2 + TilesAt - MapAt + i * TileCells + j] := Byte(p.tiles[i].cells[j])
+    let charsAt := 2 + MapEnd - MapAt
+    for i := 0 to length(p.chars) - 1 do
+        for j := 0 to 7 do
+            data[charsAt + 8 * i + j] := p.chars[i].data[j]
+    let endAt := charsAt + CharCount * 8
+    data[endAt] := $3F
+    for i := 1 to 9 do
+        data[endAt + i] := $FF
+    if any(iter(p.tiles), t => t.tag <> 0 or length(t.name) > 0) then
+        add(var leftOut, "tile tags and names")
+    if any(iter(p.chars), c => c.material <> 0) then
+        add(var leftOut, "char materials")
+    return Ok(data)
+
+{ ------------------------------------------------------------ .I, "save all data" }
+
+{ The bytes of SEUCK's memory from `start` up to `stop`, out of a `.I` file. }
+function memory(data: List[Byte], start, stop: Integer): List[Byte]
+    return part(data, 2 + start - MapAt, count: stop - start)
+
+{ The `.B` file inside a `.I` file, as a project. }
+export function parseSeuckIBackground(data: List[Byte]): Result[Project, String]
+    if length(data) <> SeuckISize then
+        return Err(wrongSize("\"save all data\" file", length(data), expected: SeuckISize))
+    let low := concat([66, 0], memory(data, MapAt, MapEnd))
+    return parseSeuckB(concat(low, memory(data, CharsAt, MemoryEnd)))
+
+{ The `.A` file inside a `.I` file, as a project. }
+export function parseSeuckISprites(data: List[Byte]): Result[SpriteProject, String]
+    if length(data) <> SeuckISize then
+        return Err(wrongSize("\"save all data\" file", length(data), expected: SeuckISize))
+    return parseSeuckA(concat([66, 0], memory(data, SpritesAt, SpritesAt + SpriteCount * 64)))
+
+{ ----------------------------------------- putting sprites and a background in a game }
+
+{ Copies the bytes for memory `start` up to `stop` from `source`, from `at` on. }
+procedure copyTo(
+    var body: List[Byte],
+    start,
+    stop: Integer,
+    source: List[Byte],
+    at: Integer,
+)
+    for i := 0 to stop - start - 1 do
+        body[2 + start - MapAt + i] := source[at + i]
+
+{ Takes the bits of `mask` of the byte at `address` from `game`. }
+procedure keepBits(var body: List[Byte], game: List[Byte], address: Integer, mask: Byte)
+    let i := 2 + address - MapAt
+    body[i] := (body[i] and not mask) or (game[i] and mask)
+
+{ A SEUCK "save all data" file (`.I`, bare or in a `.P00` named `.I` or of that size) with
+  the sprites of the `.A` file `sprites` and the background of the `.B` file `background` in
+  it. Only the bytes the sprites, map, tile colours, tiles and chars take are written: the
+  128 unused bytes after the tile colours and the 10 bytes after the chars keep the game's
+  values, and so does every other byte (a `.P00` keeps its header and name). The bits a
+  project can't hold keep the game's values too: bits 5 to 7 of each sprite's 64th byte and
+  the high nibble of each tile colour (set in some real games, use unknown). `sprites` and
+  `background` are what `toSeuckA` and `toSeuckB` (not sideways) make. }
+export function injectSeuck(
+    game: List[Byte],
+    sprites: Option[List[Byte]],
+    background: Option[List[Byte]],
+): Result[List[Byte], String]
+    var header: List[Byte] := []
+    var original := game
+    if isP00(game) then
+        let p := unwrapP00(game)
+        if p.kind <> "I" and length(p.body) <> SeuckISize then
+            let wanted := "not a SEUCK \"save all data\" (.I) file"
+            return Err("the .P00 file holds '{p.name}', {wanted}")
+        header := p.header
+        original := p.body
+    let size := length(original)
+    if size <> SeuckISize then
+        return Err(wrongSize("\"save all data\" file", size, expected: SeuckISize))
+    var body := original
+    if sprites is Some(a) then
+        copyTo(var body, SpritesAt, SpritesAt + SpriteCount * 64, source: a, at: 2)
+        for k := 0 to SpriteCount - 1 do
+            keepBits(var body, game: original, address: SpritesAt + 64 * k + 63, mask: $E0)
+    if background is Some(b) then
+        copyTo(var body, MapAt, TileColoursEnd, source: b, at: 2)
+        for k := 0 to TileCount - 1 do
+            keepBits(var body, game: original, address: TileColoursAt + k, mask: $F0)
+        copyTo(var body, TilesAt, MapEnd, source: b, at: 2 + TilesAt - MapAt)
+        copyTo(var body, CharsAt, CharsEnd, source: b, at: 2 + MapEnd - MapAt)
+    return Ok(concat(header, body))

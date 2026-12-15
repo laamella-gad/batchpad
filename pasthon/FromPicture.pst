@@ -1,0 +1,647 @@
+unit FromPicture
+
+{ Pictures into projects (`fromimage`): reads BMP and PNG files, matches their pixels to the
+  nearest C64 colour and cuts them into chars plus a map, or into sprites. Rules are in
+  docs/cli.md under fromimage. }
+
+uses Ctm, Image, Palettes, Spd, Strings, Zlib
+
+type
+    export ColourPicture = record
+        export width: Integer
+        export height: Integer
+        { Row by row, top row first. }
+        export pixels: List[Rgb]
+
+const
+    MaxSide = 16384
+    BmpEnds = "the BMP ends early"
+    PngEnds = "the PNG ends early"
+
+{ `count` bytes of `data` from `at`, the lowest first, as a number. }
+function lowFirst(data: List[Byte], at: Integer, count: Integer): Result[Integer, String]
+    if at + count > length(data) then
+        return Err(BmpEnds)
+    var n := 0
+    for i := count - 1 downto 0 do
+        n := (n shl 8) or Integer(data[at + i])
+    return Ok(n)
+
+{ The value of `bits` bits for pixel `x` of the row that starts at `at`. }
+function packedPixel(data: List[Byte], at: Integer, x: Integer, bits: Integer): Integer
+    let bit := x * bits
+    let shift := 8 - bits - bit mod 8
+    return (Integer(data[at + bit div 8]) shr shift) and ((1 shl bits) - 1)
+
+{ -------------------------------------------------------------------------- BMP }
+
+type
+    { What a BMP's headers say. }
+    BmpHeader = record
+        { Where the pixels start. }
+        offset: Integer
+        headerSize: Integer
+        width: Integer
+        height: Integer
+        isTopDown: Boolean
+        bits: Integer
+        compression: Integer
+        { How many colours the palette has, or 0. }
+        used: Integer
+
+{ The OS/2 1.x header has sizes of 2 bytes and colours of 3. }
+function isCore(h: BmpHeader): Boolean
+    return h.headerSize = 12
+
+function signed(n: Integer): Integer
+    return if n >= $80000000 then n - $100000000 else n
+
+function readBmpHeader(data: List[Byte]): Result[BmpHeader, String]
+    let headerSize := try lowFirst(data, 14, count: 4)
+    var h := BmpHeader(
+        offset: try lowFirst(data, 10, count: 4),
+        headerSize: headerSize,
+        width: 0,
+        height: 0,
+        isTopDown: false,
+        bits: 0,
+        compression: 0,
+        used: 0,
+    )
+    case headerSize of
+        12:
+            h.width := try lowFirst(data, 18, count: 2)
+            h.height := try lowFirst(data, 20, count: 2)
+            h.bits := try lowFirst(data, 24, count: 2)
+        16, 40, 52, 56, 64, 108, 124:
+            h.width := signed(try lowFirst(data, 18, count: 4))
+            h.height := signed(try lowFirst(data, 22, count: 4))
+            h.bits := try lowFirst(data, 28, count: 2)
+            if headerSize >= 20 then
+                h.compression := try lowFirst(data, 30, count: 4)
+            if headerSize >= 36 then
+                h.used := try lowFirst(data, 46, count: 4)
+        else:
+            return Err("unknown BMP header of {headerSize} bytes")
+    h.isTopDown := h.height < 0
+    h.height := max(h.height, -h.height)
+    if h.width <= 0 or h.height = 0 then
+        return Err("the BMP is empty")
+    if h.width > MaxSide or h.height > MaxSide then
+        return Err("the BMP is larger than 16384 pixels")
+    if not (h.bits in [1, 4, 8, 16, 24, 32]) then
+        return Err("{h.bits} bits per pixel is not read")
+    return Ok(h)
+
+{ The bits of the red, green and blue of a pixel of 16 bits or more. }
+function readMasks(data: List[Byte], h: BmpHeader): Result[List[Integer], String]
+    case h.compression of
+        0:
+            return Ok(if h.bits = 16 then [$7C00, $03E0, $001F] else [$FF0000, $FF00, $FF])
+        3, 6:
+            if h.bits < 16 or h.bits = 24 then
+                return Err("bit fields need 16 or 32 bits per pixel")
+            let at := if h.headerSize >= 52 then 54 else 14 + h.headerSize
+            var masks: List[Integer] := []
+            for i := 0 to 2 do
+                add(var masks, try lowFirst(data, at + 4 * i, count: 4))
+            return Ok(masks)
+        1, 2:
+            return Err("the BMP is RLE compressed; save it uncompressed")
+        else:
+            let method := "method {h.compression}"
+            return Err("the BMP is compressed ({method}); save it uncompressed")
+
+function readBmpPalette(data: List[Byte], h: BmpHeader): Palette
+    let full := 1 shl h.bits
+    let count := if h.used > 0 and h.used <= full then h.used else full
+    let entry := if isCore(h) then 3 else 4
+    var palette: Palette := []
+    for i := 0 to count - 1 do
+        let at := 14 + h.headerSize + entry * i
+        if at + 3 > length(data) or at + 3 > h.offset then
+            break
+        add(var palette, lowFirst(data, at, count: 3).get())
+    return palette
+
+{ The bits of `mask` in `v`, scaled to 0-255. }
+function channel(v: Integer, mask: Integer): Integer
+    if mask = 0 then
+        return 0
+    var shift := 0
+    while ((mask shr shift) and 1) = 0 do
+        inc(var shift)
+    let top := mask shr shift
+    return ((v shr shift) and top) * 255 div top
+
+{ An uncompressed BMP of 1, 4, 8, 16, 24 or 32 bits per pixel, with a Windows (40 to 124
+  byte) or OS/2 (12 or 64 byte) header; 16 and 32 bits may have bit field masks. }
+export function parseBmp(data: List[Byte]): Result[ColourPicture, String]
+    if length(data) < 26 or data[0] <> 66 or data[1] <> 77 then
+        return Err("not a BMP (no BM signature)")
+    let h := try readBmpHeader(data)
+    let masks := try readMasks(data, h)
+    let palette := if h.bits <= 8 then readBmpPalette(data, h) else []
+    let stride := (h.width * h.bits + 31) div 32 * 4
+    if h.offset + stride * h.height > length(data) then
+        return Err(BmpEnds)
+    var pixels: List[Rgb] := []
+    for y := 0 to h.height - 1 do
+        let row := h.offset + stride * (if h.isTopDown then y else h.height - 1 - y)
+        for x := 0 to h.width - 1 do
+            if h.bits <= 8 then
+                let v := packedPixel(data, row, x: x, bits: h.bits)
+                if v >= length(palette) then
+                    let known := "the palette has {length(palette)}"
+                    return Err("pixel {x},{y} has colour {v} but {known}")
+                add(var pixels, palette[v])
+            else
+                let size := h.bits div 8
+                let v := try lowFirst(data, row + size * x, count: size)
+                if size = 3 then
+                    add(var pixels, v)
+                else
+                    let red := channel(v, mask: masks[0])
+                    let green := channel(v, mask: masks[1])
+                    add(var pixels, (red shl 16) or (green shl 8) or channel(v, mask: masks[2]))
+    return Ok(ColourPicture(width: h.width, height: h.height, pixels: pixels))
+
+{ -------------------------------------------------------------------------- PNG }
+
+type
+    { The chunks of a PNG that count. }
+    PngFile = record
+        width: Integer := 0
+        height: Integer := 0
+        { Bits per channel; -1 until the header is read. }
+        depth: Integer := -1
+        colourType: Integer := -1
+        interlace: Integer := -1
+        palette: Palette := []
+        { Compressed. }
+        data: List[Byte] := []
+
+    { One of the seven smaller images of an interlaced PNG: every `dx`th pixel of every `dy`th
+      row, from x0,y0. }
+    Pass = record
+        x0: Integer
+        y0: Integer
+        dx: Integer
+        dy: Integer
+
+const
+    PngSignature = [$89, $50, $4E, $47, $0D, $0A, $1A, $0A]
+    WholeImage = [Pass(x0: 0, y0: 0, dx: 1, dy: 1)]
+    Adam7 = [
+        Pass(x0: 0, y0: 0, dx: 8, dy: 8),
+        Pass(x0: 4, y0: 0, dx: 8, dy: 8),
+        Pass(x0: 0, y0: 4, dx: 4, dy: 8),
+        Pass(x0: 2, y0: 0, dx: 4, dy: 4),
+        Pass(x0: 0, y0: 2, dx: 2, dy: 4),
+        Pass(x0: 1, y0: 0, dx: 2, dy: 2),
+        Pass(x0: 0, y0: 1, dx: 1, dy: 2),
+    ]
+
+{ Four bytes of `data`, the highest first. }
+function highFirst(data: List[Byte], at: Integer): Result[Integer, String]
+    if at + 4 > length(data) then
+        return Err(PngEnds)
+    var n := 0
+    for i := 0 to 3 do
+        n := (n shl 8) or Integer(data[at + i])
+    return Ok(n)
+
+function startsWithBytes(data: List[Byte], prefix: List[Integer]): Boolean
+    if length(data) < length(prefix) then
+        return false
+    for i := 0 to length(prefix) - 1 do
+        if Integer(data[i]) <> prefix[i] then
+            return false
+    return true
+
+function readChunks(d: List[Byte]): Result[PngFile, String]
+    var png := PngFile()
+    var at := 8
+    while true do
+        let size := try highFirst(d, at)
+        let start := at + 8
+        if start + size + 4 > length(d) then
+            return Err(PngEnds)
+        let kind := fromBytes([d[at + 4], d[at + 5], d[at + 6], d[at + 7]])
+        at := start + size + 4
+        case kind of
+            "IHDR":
+                if size < 13 then
+                    return Err("bad PNG header")
+                png.width := try highFirst(d, start)
+                png.height := try highFirst(d, start + 4)
+                png.depth := Integer(d[start + 8])
+                png.colourType := Integer(d[start + 9])
+                if d[start + 10] <> 0 or d[start + 11] <> 0 then
+                    return Err("unknown PNG compression or filter method")
+                png.interlace := Integer(d[start + 12])
+            "PLTE":
+                for i := 0 to size div 3 - 1 do
+                    let red := Integer(d[start + 3 * i]) shl 16
+                    let green := Integer(d[start + 3 * i + 1]) shl 8
+                    add(var png.palette, red or green or Integer(d[start + 3 * i + 2]))
+            "IDAT":
+                for i := start to start + size - 1 do
+                    add(var png.data, d[i])
+            "IEND":
+                return Ok(png)
+            else:
+                pass
+
+{ Channels per pixel, or what is wrong with the header. }
+function channelsOf(png: PngFile): Result[Integer, String]
+    if png.depth < 0 then
+        return Err("the PNG has no header")
+    let channels := case png.colourType of
+        0, 3: 1
+        2: 3
+        4: 2
+        6: 4
+        else: 0
+    if channels = 0 then
+        return Err("unknown PNG colour type {png.colourType}")
+    let depths := case png.colourType of
+        0: [1, 2, 4, 8, 16]
+        3: [1, 2, 4, 8]
+        else: [8, 16]
+    if not (png.depth in depths) then
+        return Err("bad PNG bit depth {png.depth} for colour type {png.colourType}")
+    if png.colourType = 3 and length(png.palette) = 0 then
+        return Err("the PNG has no palette")
+    if png.interlace > 1 then
+        return Err("unknown PNG interlace method {png.interlace}")
+    if min(png.width, png.height) <= 0 or max(png.width, png.height) > MaxSide then
+        return Err("PNG size {png.width} x {png.height} is not supported")
+    return Ok(channels)
+
+function paeth(a, b, c: Integer): Integer
+    let p := a + b - c
+    let toA := max(p - a, a - p)
+    let toB := max(p - b, b - p)
+    let toC := max(p - c, c - p)
+    if toA <= toB and toA <= toC then
+        return a
+    return if toB <= toC then b else c
+
+{ Undoes the filters of `rows` rows of `rowSize` bytes (and a filter byte in front) from
+  `at`; `step` is the bytes per pixel, at least 1. }
+function unfilter(
+    var data: List[Byte],
+    at: Integer,
+    rowSize: Integer,
+    rows: Integer,
+    step: Integer,
+): Result[Integer, String]
+    for y := 0 to rows - 1 do
+        if at + 1 + rowSize > length(data) then
+            return Err("the PNG's image data ends early")
+        let filter := Integer(data[at])
+        if filter > 4 then
+            return Err("unknown PNG filter {filter}")
+        inc(var at)
+        let above := at - rowSize - 1
+        for i := 0 to rowSize - 1 do
+            let a := if i >= step then Integer(data[at + i - step]) else 0
+            let b := if y > 0 then Integer(data[above + i]) else 0
+            let c := if y > 0 and i >= step then Integer(data[above + i - step]) else 0
+            let more := case filter of
+                0: 0
+                1: a
+                2: b
+                3: (a + b) div 2
+                else: paeth(a, b, c)
+            data[at + i] := Byte((Integer(data[at + i]) + more) and $FF)
+        inc(var at, rowSize)
+    return Ok(at)
+
+{ The colour of pixel `x` of the row that starts at `at`. }
+function pngPixel(
+    data: List[Byte],
+    at: Integer,
+    x: Integer,
+    png: PngFile,
+    channels: Integer,
+): Result[Rgb, String]
+    { The first three channels, scaled to 8 bits (a palette's number isn't). }
+    var v := [0, 0, 0]
+    for i := 0 to min(channels, 3) - 1 do
+        if png.depth >= 8 then
+            v[i] := Integer(data[at + (x * channels + i) * (png.depth div 8)])
+        else
+            v[i] := packedPixel(data, at, x: x, bits: png.depth)
+            if png.colourType <> 3 then
+                v[i] := v[i] * 255 div ((1 shl png.depth) - 1)
+    if png.colourType = 3 then
+        if v[0] >= length(png.palette) then
+            return Err("PNG colour {v[0]} is not in its palette")
+        return Ok(png.palette[v[0]])
+    if channels <= 2 then
+        return Ok(v[0] * $010101)
+    return Ok((v[0] shl 16) or (v[1] shl 8) or v[2])
+
+{ A PNG of any colour type and bit depth, interlaced or not. Transparency is ignored: a
+  pixel counts with its colour. }
+export function parsePng(d: List[Byte]): Result[ColourPicture, String]
+    if not startsWithBytes(d, prefix: PngSignature) then
+        return Err("not a PNG (no PNG signature)")
+    let png := try readChunks(d)
+    let channels := try channelsOf(png)
+    let bits := channels * png.depth
+    let most := (png.width * bits div 8 + 2) * png.height * 2 + 1024
+    let inflated := decompress(png.data, ZlibFormat.Zlib, maxSize: most)
+    if inflated is Err(message) then
+        return Err("the PNG's image data: {message}")
+    var data := inflated.get()
+    let count := png.width * png.height
+    var picture := ColourPicture(
+        width: png.width,
+        height: png.height,
+        pixels: for i := 1 to count do 0,
+    )
+    var at := 0
+    for part in if png.interlace = 1 then Adam7 else WholeImage do
+        let width := (png.width - part.x0 + part.dx - 1) div part.dx
+        let height := (png.height - part.y0 + part.dy - 1) div part.dy
+        if width <= 0 or height <= 0 then
+            continue
+        let rowSize := (width * bits + 7) div 8
+        let next := try unfilter(
+            var data,
+            at,
+            rowSize: rowSize,
+            rows: height,
+            step: max(1, bits div 8),
+        )
+        for y := 0 to height - 1 do
+            let row := at + y * (rowSize + 1) + 1
+            let place := (part.y0 + y * part.dy) * png.width + part.x0
+            for x := 0 to width - 1 do
+                let colour := try pngPixel(data, row, x: x, png: png, channels: channels)
+                picture.pixels[place + x * part.dx] := colour
+        at := next
+    return Ok(picture)
+
+{ A BMP or a PNG, told apart by their signatures. }
+export function parsePicture(data: List[Byte]): Result[ColourPicture, String]
+    if startsWithBytes(data, prefix: [$89, $50, $4E, $47]) then
+        return parsePng(data)
+    if startsWithBytes(data, prefix: [66, 77]) then
+        return parseBmp(data)
+    return Err("not a BMP or PNG picture")
+
+{ --------------------------------------------------------------------- colours }
+
+{ Each pixel as the nearest colour of `palette`; with `scale` N, a picture enlarged N times
+  is read back at its own size (the top left pixel of each N x N block counts). }
+export function quantised(
+    p: ColourPicture,
+    palette: Palette,
+    scale: Integer := 1,
+): Result[Picture, String]
+    if p.width mod scale <> 0 or p.height mod scale <> 0 then
+        return Err("the picture is {p.width} x {p.height}, not a multiple of the scale {scale}")
+    var image := newPicture(p.width div scale, height: p.height div scale, fill: 0)
+    var known: Map[Rgb, Byte] := [:]
+    for y := 0 to image.height - 1 do
+        for x := 0 to image.width - 1 do
+            let colour := p.pixels[y * scale * p.width + x * scale]
+            if get(known, colour) is Some(n) then
+                image.pixels[y * image.width + x] := n
+            else
+                let n := Byte(nearest(colour, palette))
+                known[colour] := n
+                image.pixels[y * image.width + x] := n
+    return Ok(image)
+
+{ `given` with the shared colours that aren't in `fixed` replaced by the most used colours
+  of the picture that aren't taken (the lowest number first of equals). }
+function sharedColours(image: Picture, given: List[Byte], fixed: List[Boolean]): List[Byte]
+    var counts := for i := 0 to 15 do 0
+    for p in image.pixels do
+        inc(var counts[Integer(p)])
+    var taken := for i := 0 to 15 do false
+    for i := 0 to length(given) - 1 do
+        if fixed[i] then
+            taken[Integer(given[i])] := true
+    for i := 0 to length(given) - 1 do
+        if fixed[i] then
+            continue
+        var best := -1
+        for c := 0 to 15 do
+            if not taken[c] and (best < 0 or counts[c] > counts[best]) then
+                best := c
+        given[i] := Byte(best)
+        taken[best] := true
+    return given
+
+{ ----------------------------------------------------------------------- cells }
+
+type
+    { A way to draw a cell. }
+    Fit = record
+        { How far it is from the picture. }
+        cost: Integer
+        { The cell's own colour. }
+        colour: Byte := 0
+        isDouble: Boolean := false
+        data: List[Byte] := []
+
+    { How a cell of some size may be drawn. }
+    Pens = record
+        { The shared colours and the cell's own, by pen: two in hires, four in multicolour.
+          The own colour is filled in at `hiresOwn` or `doubleOwn`. }
+        hires: List[Byte]
+        double: List[Byte]
+        doubleOwn: Integer
+        { The own colours to choose from: 0 to this one. }
+        lastOwn: Byte
+        { The distance between every two colours, `a * 16 + b`. }
+        distances: List[Integer]
+
+function distancesIn(palette: Palette): List[Integer]
+    var distances: List[Integer] := []
+    for a in palette do
+        for b in palette do
+            add(var distances, distance(a, b))
+    return distances
+
+{ The `w` x `h` pixels at x0,y0; outside the picture `back`. }
+function cellAt(image: Picture, x0, y0, w, h: Integer, back: Byte): List[Byte]
+    var cell: List[Byte] := []
+    for y := y0 to y0 + h - 1 do
+        for x := x0 to x0 + w - 1 do
+            let inside := x < image.width and y < image.height
+            add(var cell, if inside then image.pixels[y * image.width + x] else back)
+    return cell
+
+{ `cell` drawn with `pens`: two, or four that take two pixels each. The bits of 8 pixels go
+  in a byte, left pixel in the high bits. }
+function drawn(cell: List[Byte], pens: List[Byte], distances: List[Integer]): Fit
+    let isDouble := length(pens) = 4
+    let step := if isDouble then 2 else 1
+    var fit := Fit(cost: 0, isDouble: isDouble)
+    var bits := 0
+    var i := 0
+    while i < length(cell) do
+        var best := 0
+        var bestCost := -1
+        for pen := 0 to length(pens) - 1 do
+            let other := Integer(pens[pen])
+            var cost := distances[Integer(cell[i]) * 16 + other]
+            if isDouble then
+                inc(var cost, distances[Integer(cell[i + 1]) * 16 + other])
+            if bestCost < 0 or cost < bestCost then
+                best := pen
+                bestCost := cost
+        inc(var fit.cost, bestCost)
+        bits := (bits shl step) or best
+        inc(var i, step)
+        if i mod 8 = 0 then
+            add(var fit.data, Byte(bits))
+            bits := 0
+    return fit
+
+{ The way to draw `cell` that is closest to it; the first of equals. }
+function bestFit(cell: List[Byte], pens: Pens): Fit
+    var best := Fit(cost: -1)
+    for n := 0 to Integer(pens.lastOwn) do
+        let own := Byte(n)
+        for isDouble in [false, true] do
+            var chosen := if isDouble then pens.double else pens.hires
+            if length(chosen) = 0 then
+                continue
+            chosen[if isDouble then pens.doubleOwn else 1] := own
+            var fit := drawn(cell, pens: chosen, distances: pens.distances)
+            if best.cost < 0 or fit.cost < best.cost then
+                fit.colour := own
+                best := fit
+    return best
+
+{ ----------------------------------------------------------------- into projects }
+
+{ Chars and a map from `image` (colour numbers): 8 x 8 cells row by row, the right and
+  bottom edge padded with background colour 0. Equal chars (with equal colours) become one.
+  Hires or multicolour text, a colour per char; the shared colours not in `fixed` are the
+  most used of the picture. }
+export function charsFromPicture(
+    image: Picture,
+    base: Project,
+    fixed: List[Boolean],
+    palette: Palette,
+): Result[Project, String]
+    let isMulti := base.displayMode = DisplayMode.MulticolourText
+    if not isMulti and base.displayMode <> DisplayMode.HiresText then
+        let wanted := "fromimage makes hires or multicolour text (mode)"
+        return Err("{wanted}, not ECM or bitmap modes yet")
+    var p := base
+    p.colouring := ColouringMethod.PerChar
+    p.tileSystem := false
+    p.tiles := []
+    let sharedCount := if isMulti then 3 else 1
+    let given := for i := 0 to sharedCount - 1 do base.chipColours[i]
+    let shared := sharedColours(image, given, fixed)
+    for i := 0 to sharedCount - 1 do
+        p.chipColours[i] := shared[i]
+    let pens := Pens(
+        hires: [shared[0], 0],
+        double: if isMulti then concat(shared, [0]) else [],
+        doubleOwn: 3,
+        lastOwn: if isMulti then 7 else 15,
+        distances: distancesIn(palette),
+    )
+    p.mapWidth := (image.width + 7) div 8
+    p.mapHeight := (image.height + 7) div 8
+    p.map := []
+    p.chars := []
+    { Char numbers by the bytes and the colour. }
+    var seen: Map[List[Byte], Integer] := [:]
+    for my := 0 to p.mapHeight - 1 do
+        for mx := 0 to p.mapWidth - 1 do
+            let cell := cellAt(image, mx * 8, y0: my * 8, w: 8, h: 8, back: shared[0])
+            let fit := bestFit(cell, pens)
+            let colour := if fit.isDouble then fit.colour or 8 else fit.colour
+            var key := fit.data
+            add(var key, colour)
+            if get(seen, key) is Some(n) then
+                add(var p.map, UInt16(n))
+                continue
+            let n := length(p.chars)
+            if n > $FFFF then
+                return Err("the picture needs more than 65536 chars")
+            seen[key] := n
+            var c := CharDef()
+            for i := 0 to 7 do
+                c.data[i] := fit.data[i]
+            c.colours[0] := colour
+            add(var p.chars, c)
+            add(var p.map, UInt16(n))
+    return Ok(p)
+
+{ Sprites from `image`: 24 x 21 cells row by row, padded with the background. Each sprite is
+  hires or multicolour, whichever of the allowed ones fits best; the shared colours not in
+  `fixed` (bg, mc1, mc2) are the most used. }
+export function spritesFromPicture(
+    image: Picture,
+    base: SpriteProject,
+    fixed: List[Boolean],
+    hires: Boolean,
+    multicolour: Boolean,
+    palette: Palette,
+): SpriteProject
+    var p := base
+    let sharedCount := if multicolour then 3 else 1
+    let given := for i := 0 to sharedCount - 1 do base.colours[i]
+    let shared := sharedColours(image, given, fixed)
+    for i := 0 to sharedCount - 1 do
+        p.colours[i] := shared[i]
+    let pens := Pens(
+        hires: if hires then [shared[0], 0] else [],
+        double: if multicolour then [shared[0], shared[1], 0, shared[2]] else [],
+        doubleOwn: 2,
+        lastOwn: 15,
+        distances: distancesIn(palette),
+    )
+    for sy := 0 to (image.height + 20) div 21 - 1 do
+        for sx := 0 to (image.width + 23) div 24 - 1 do
+            let cell := cellAt(image, sx * 24, y0: sy * 21, w: 24, h: 21, back: shared[0])
+            let fit := bestFit(cell, pens)
+            let mode: Byte := if fit.isDouble then $80 else 0
+            var s := Sprite(attributes: fit.colour or mode)
+            for i := 0 to 62 do
+                s.data[i] := fit.data[i]
+            add(var p.sprites, s)
+    return p
+
+{ The chars of `p` grouped into tiles of `width` x `height` chars, numbered in the picture's
+  reading order (as Tiled numbers the tiles of a tileset image); the map shows them where
+  the picture had them. }
+export function intoTiles(p: Project, width, height: Integer): Result[Project, String]
+    if p.mapWidth mod width <> 0 or p.mapHeight mod height <> 0 then
+        let size := "{p.mapWidth * 8} x {p.mapHeight * 8} pixels"
+        let tile := "{width * 8} x {height * 8} pixel tiles"
+        return Err("the picture is {size}, not a whole number of {tile}")
+    var q := p
+    q.tileSystem := true
+    q.tileWidth := width
+    q.tileHeight := height
+    q.mapWidth := p.mapWidth div width
+    q.mapHeight := p.mapHeight div height
+    q.tiles := []
+    q.map := []
+    for n := 0 to q.mapWidth * q.mapHeight - 1 do
+        let x0 := n mod q.mapWidth * width
+        let y0 := n div q.mapWidth * height
+        var t := Tile()
+        for cy := y0 to y0 + height - 1 do
+            for cx := x0 to x0 + width - 1 do
+                add(var t.cells, p.map[cy * p.mapWidth + cx])
+        if n > $FFFF then
+            return Err("the picture needs more than 65536 tiles")
+        add(var q.map, UInt16(n))
+        add(var q.tiles, t)
+    return Ok(q)

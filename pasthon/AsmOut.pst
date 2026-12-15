@@ -1,0 +1,154 @@
+unit AsmOut
+
+{ Assembler source of a project, for several assemblers. Options are described in
+  docs/cli.md under asm. There are no `* =` lines unless asked for, so the file assembles as
+  it is. }
+
+uses Binio, Listing, Strings
+
+type
+    export Dialect = (Tass64, Acme, KickAssembler, Ca65)
+
+    Writer = record
+        dialect: Dialect
+        prefix: String
+        lines: List[String] := []
+        { Labels and constants so far, lower case. }
+        defined: Set[String] := []
+
+const
+    { As `--dialect` names them. }
+    export DialectNames = ["64tass", "acme", "kickass", "ca65"]
+    AssemblerNames = ["64tass", "ACME", "KickAssembler", "ca65"]
+
+{ An error when `name` is defined already. 64tass ignores case, so names that only differ in
+  case clash too. }
+function define(var w: Writer, name: String): Result[Integer, String]
+    let key := lowerCase("{w.prefix}{name}")
+    if key in w.defined then
+        return Err("{w.prefix}{name} would be defined twice")
+    add(var w.defined, key)
+    return Ok(0)
+
+procedure line(var w: Writer, text: String := "")
+    add(var w.lines, text)
+
+function commentMark(d: Dialect): String
+    return if d = Dialect.KickAssembler then "//" else ";"
+
+procedure comment(var w: Writer, text: String)
+    line(var w, "{commentMark(w.dialect)} {text}")
+
+function constant(
+    var w: Writer,
+    name: String,
+    value: String,
+    note: String := "",
+): Result[Integer, String]
+    _ := try define(var w, name)
+    let declare := if w.dialect = Dialect.KickAssembler then ".const " else ""
+    let ending := if note = "" then "" else " {commentMark(w.dialect)} {note}"
+    line(var w, "{declare}{w.prefix}{name} = {value}{ending}")
+    return Ok(0)
+
+function label(var w: Writer, name: String): Result[Integer, String]
+    _ := try define(var w, name)
+    let hasColon := w.dialect = Dialect.KickAssembler or w.dialect = Dialect.Ca65
+    line(var w, "{w.prefix}{name}{if hasColon then ":" else ""}")
+    return Ok(0)
+
+{ `!byte` and `!word` in ACME, `.byte` and `.word` elsewhere. }
+function dataWord(d: Dialect, name: String): String
+    return "{if d = Dialect.Acme then "!" else "."}{name}"
+
+procedure data(var w: Writer, bytes: List[Byte])
+    for row in hexRows(bytes, mark: "$") do
+        line(var w, "{dataWord(w.dialect, name: "byte")} {row}")
+
+{ Four to a line, as CharPad writes them. }
+procedure pointers(var w: Writer, labels: List[String])
+    for row in rowsOfFour(for l in labels do "{w.prefix}{l}") do
+        line(var w, "{dataWord(w.dialect, name: "word")} {row}")
+
+{ A zero-terminated name, as the bytes stored, with the name in a comment above. A string
+  would be translated by some assemblers or their options (64tass -a, KickAssembler, ca65 -t
+  c64). }
+procedure tileName(var w: Writer, name: List[Byte])
+    let shown: List[Byte] := for c in name do if c >= 32 and c <= 126 then c else 63
+    comment(var w, "\"{fromBytes(shown)}\"")
+    data(var w, concat(name, [0]))
+
+{ Sizes, and addresses when `--org` gives them. }
+function header(var w: Writer, blocks: List[Block], o: SourceOptions): Result[Integer, String]
+    let hasAddress := any(iter(blocks), b => isSome(addressFor(o, b.part)))
+    line(var w)
+    line(var w)
+    comment(var w, "Data block {if hasAddress then "addresses and " else ""}sizes...")
+    if not hasAddress then
+        line(var w)
+    for b in blocks do
+        if addressFor(o, b.part) is Some(address) then
+            line(var w)
+            _ := try constant(var w, "addr_{b.label}", value: dollarHex(address))
+        let count := "({counted(size(b), "bytes")})"
+        _ := try constant(var w, "size_{b.label}", value: dollarHex(size(b)), note: count)
+    return Ok(0)
+
+function body(var w: Writer, b: Block, o: SourceOptions): Result[Integer, String]
+    line(var w)
+    line(var w)
+    if length(b.comments) > 0 then
+        for c in b.comments do
+            comment(var w, c)
+        line(var w)
+    if isSome(addressFor(o, b.part)) then
+        let org := if w.dialect = Dialect.Ca65 then ".org" else "* ="
+        line(var w, "{org} {w.prefix}addr_{b.label}")
+    _ := try label(var w, b.label)
+    for i := 0 to length(b.chunks) - 1 do
+        if b.chunks[i].label <> "" then
+            if i > 0 then
+                line(var w)
+            _ := try label(var w, b.chunks[i].label)
+        data(var w, b.chunks[i].data)
+    for n in b.names do
+        tileName(var w, n)
+    pointers(var w, b.pointers)
+    for s in b.stubs do
+        line(var w)
+        comment(var w, s.comment)
+        _ := try label(var w, s.label)
+        line(var w, "rts")
+    return Ok(0)
+
+{ An error when `segment` is given for an assembler that has none. }
+export function checkSegment(dialect: Dialect, segment: String): Result[Integer, String]
+    if segment <> "" and (dialect = Dialect.Tass64 or dialect = Dialect.Acme) then
+        let name := DialectNames[Integer(dialect)]
+        return Err("--segment is for ca65 and kickass, not {name}")
+    return Ok(0)
+
+{ The source of `l`. `segment` is for ca65 and KickAssembler, or empty. }
+export function toAsm(
+    l: SourceListing,
+    dialect: Dialect,
+    segment: String,
+    o: SourceOptions,
+): Result[List[Byte], String]
+    var w := Writer(dialect: dialect, prefix: o.prefix)
+    let from := if o.source = "" then "" else " from {o.source}"
+    comment(var w, "Generated by batchpad{from}{l.origin}.")
+    comment(var w, "Assemble with {AssemblerNames[Integer(dialect)]}.")
+    if segment <> "" then
+        let name := if dialect = Dialect.Ca65 then "\"{segment}\"" else segment
+        line(var w)
+        line(var w, ".segment {name}")
+    for h in l.head do
+        case h of
+            BlankLine(_): line(var w)
+            CommentLine(text): comment(var w, text)
+            ConstantLine(c): _ := try constant(var w, c.name, value: c.value)
+    _ := try header(var w, l.blocks, o)
+    for b in l.blocks do
+        _ := try body(var w, b, o)
+    return Ok(joinedLines(w.lines, o.crlf))

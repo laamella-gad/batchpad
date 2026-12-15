@@ -65,8 +65,9 @@ Tiled map with a tileset image from one (see Conversion).
 - Orthogonal maps, finite or infinite. Other orientations are an error.
 - Tile layers, with data as CSV, uncompressed base64, or (JSON) a plain array.
   zlib and gzip compressed base64 layers are inflated (`inflate.nim`, our own,
-  checked against Python's zlib; the checksums are not verified). zstd layers are
-  an error that says to switch the compression or the format to CSV in Tiled
+  checked against Python's zlib; the checksums are not verified; the Pasthon port
+  uses zlib itself, which refuses a layer with a wrong checksum). zstd layers are an
+  error that says to switch the compression or the format to CSV in Tiled
   (Map Properties).
 - Infinite maps (`<chunk>`s) are flattened to the bounding box of their chunks;
   cells in no chunk are empty.

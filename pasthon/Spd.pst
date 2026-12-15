@@ -1,0 +1,619 @@
+unit Spd
+
+{ SpritePad project files (.spd). Layouts are described in docs/spritepad.md. }
+
+uses Binio, Ctm, Strings
+
+const
+    { `version` of a project read from a SpritePad 1.x `.spr`. }
+    export SprVersion = -1
+
+type
+    { 21 rows of 3 bytes. }
+    export SpriteRows = Array[Byte, 63]
+
+    export Sprite = record
+        export data: SpriteRows := filled(0)
+        { The 64th byte, `MYXOCCCC`, kept as stored. }
+        export attributes: Byte := 0
+
+    export SpriteTile = record
+        { Sprite numbers, row by row. }
+        export cells: List[UInt16] := []
+        { Bit 4 has overlay; kept as stored. }
+        export attributes: Byte := 0
+        export tag: Byte := 0
+        export name: List[Byte] := []
+
+    export Animation = record
+        { Frames: sprite or tile numbers. }
+        export first: UInt16 := 0
+        export last: UInt16 := 0
+        { Timer reload. }
+        export timer: Byte := 0
+        { Bit 4 ping-pong. }
+        export attributes: Byte := 0
+
+    export SpriteProject = record
+        export version: Integer := 0
+        { Background, multicolour 1, multicolour 2. }
+        export colours: Colours := filled(0)
+        { Overlay distances: a sprite or tile with overlay is drawn under the one this far
+          on. }
+        export spriteOverlay: Int16 := 1
+        export tileOverlay: Int16 := 1
+        export sprites: List[Sprite] := []
+        export tileSystem: Boolean := false
+        { In sprites. }
+        export tileWidth: Integer := 0
+        export tileHeight: Integer := 0
+        { Empty when the tile system is off. }
+        export tiles: List[SpriteTile] := []
+        { Empty when off. }
+        export spriteAnims: List[Animation] := []
+        export tileAnims: List[Animation] := []
+
+    { The two files of SpritePad 1.x. }
+    export SprFiles = record
+        export spr: List[Byte]
+        export inf: List[Byte]
+
+export function colour(s: Sprite): Byte
+    return s.attributes and $0F
+
+export function hasOverlay(s: Sprite): Boolean
+    return hasBit(s.attributes, 4)
+
+export function isWide(s: Sprite): Boolean
+    return hasBit(s.attributes, 5)
+
+export function isHigh(s: Sprite): Boolean
+    return hasBit(s.attributes, 6)
+
+export function isMulticolour(s: Sprite): Boolean
+    return hasBit(s.attributes, 7)
+
+export function hasOverlay(t: SpriteTile): Boolean
+    return hasBit(t.attributes, 4)
+
+export function isPingPong(a: Animation): Boolean
+    return hasBit(a.attributes, 4)
+
+{ ------------------------------------------------------------------------ reading }
+
+{ `count` sprites of `size` bytes: 64, or 63 without the attribute byte. }
+function readSprites(
+    var r: FileReader,
+    count: Integer,
+    size: Integer := 64,
+): Result[List[Sprite], String]
+    var sprites: List[Sprite] := []
+    for i := 1 to count do
+        let data := try readU8s(var r, size)
+        var s := Sprite()
+        for j := 0 to 62 do
+            s.data[j] := data[j]
+        if size = 64 then
+            s.attributes := data[63]
+        add(var sprites, s)
+    return Ok(sprites)
+
+{ Four lists in turn: first frames, last frames, timers, attributes. }
+function readAnims(
+    var r: FileReader,
+    count: Integer,
+    wordFrames: Boolean := true,
+): Result[List[Animation], String]
+    let first := try readFrames(var r, count, wordFrames)
+    let last := try readFrames(var r, count, wordFrames)
+    let timers := try readU8s(var r, count)
+    let attributes := try readU8s(var r, count)
+    let anims := (for i := 0 to count - 1 do Animation(
+        first: first[i],
+        last: last[i],
+        timer: timers[i],
+        attributes: attributes[i],
+    ))
+    return Ok(anims)
+
+function readFrames(
+    var r: FileReader,
+    count: Integer,
+    words: Boolean,
+): Result[List[UInt16], String]
+    if words then
+        return readU16s(var r, count)
+    return Ok(for b in try readU8s(var r, count) do UInt16(b))
+
+function readSpriteColours(var r: FileReader): Result[Colours, String]
+    var c: Colours := filled(0)
+    for i := 0 to 2 do
+        c[i] := try readU8(var r)
+    return Ok(c)
+
+function readSpriteTiles(
+    var r: FileReader,
+    count: Integer,
+    cellCount: Integer,
+): Result[List[SpriteTile], String]
+    return Ok(for i := 1 to count do SpriteTile(cells: try readU16s(var r, cellCount)))
+
+{ The headerless format of SpritePad 1.8, version 0 here: three colours and sprites,
+  nothing else. Like SpritePad Pro, the colours are cut to their low nibble. Overlay means
+  "the next sprite", so both distances are 1. }
+function parseV0(var r: FileReader): Result[SpriteProject, String]
+    var p := SpriteProject()
+    let colours := try readSpriteColours(var r)
+    for i := 0 to 2 do
+        p.colours[i] := colours[i] and $0F
+    p.sprites := try readSprites(var r, (length(r.data) - 3) div 64)
+    return Ok(p)
+
+{ V1 has no tiles and always at least one sprite animation. Overlay means "the next
+  sprite", so both overlay distances are 1. }
+function parseV1(var r: FileReader): Result[SpriteProject, String]
+    var p := SpriteProject(version: 1)
+    let sprites := Integer(try readU8(var r)) + 1
+    let anims := Integer(try readU8(var r)) + 1
+    p.colours := try readSpriteColours(var r)
+    p.sprites := try readSprites(var r, sprites)
+    p.spriteAnims := try readAnims(var r, anims, wordFrames: false)
+    return Ok(p)
+
+{ V2 has tiles, but no tile attributes, tags, names or tile animations, and its counts are
+  plain words. Counts whose flag is off are ignored, as SpritePad Pro does. Overlay
+  distances are 1, as in V1. }
+function parseV2(var r: FileReader): Result[SpriteProject, String]
+    var p := SpriteProject(version: 2)
+    let flags := try readU8(var r)
+    p.tileSystem := hasBit(flags, 0)
+    let sprites := Integer(try readU16(var r))
+    if sprites = 0 then
+        return Err(located(r, "no sprites"))
+    let tiles := Integer(try readU16(var r))
+    let anims := Integer(try readU16(var r))
+    let width := Integer(try readU8(var r))
+    let height := Integer(try readU8(var r))
+    p.colours := try readSpriteColours(var r)
+    p.sprites := try readSprites(var r, sprites)
+    if p.tileSystem then
+        p.tileWidth := width
+        p.tileHeight := height
+        p.tiles := try readSpriteTiles(var r, tiles, cellCount: width * height)
+    if hasBit(flags, 1) then
+        p.spriteAnims := try readAnims(var r, anims)
+    return Ok(p)
+
+{ V4 is V5 without tile tags and names; V3 is V4 without overlay distances (overlay means
+  "the next", so both are 1). Counts whose flag is off are ignored, as SpritePad does. }
+function parseV3V4V5(var r: FileReader, version: Integer): Result[SpriteProject, String]
+    var p := SpriteProject(version: version)
+    let flags := try readU8(var r)
+    p.tileSystem := hasBit(flags, 0)
+    let sprites := Integer(try readU16(var r))
+    if sprites = 0 then
+        return Err(located(r, "no sprites"))
+    let tiles := Integer(try readU16(var r))
+    let spriteAnims := Integer(try readU8(var r)) + 1
+    let tileAnims := Integer(try readU8(var r)) + 1
+    let width := Integer(try readU8(var r))
+    let height := Integer(try readU8(var r))
+    p.colours := try readSpriteColours(var r)
+    if version >= 4 then
+        p.spriteOverlay := signedWord(try readU16(var r))
+        p.tileOverlay := signedWord(try readU16(var r))
+    p.sprites := try readSprites(var r, sprites)
+    if p.tileSystem then
+        p.tileWidth := width
+        p.tileHeight := height
+        p.tiles := try readSpriteTiles(var r, tiles, cellCount: width * height)
+        for i := 0 to tiles - 1 do
+            p.tiles[i].attributes := try readU8(var r)
+        if version = 5 then
+            for i := 0 to tiles - 1 do
+                p.tiles[i].tag := try readU8(var r)
+            for i := 0 to tiles - 1 do
+                p.tiles[i].name := try readZString(var r)
+    if hasBit(flags, 1) then
+        p.spriteAnims := try readAnims(var r, spriteAnims)
+    if hasBit(flags, 2) then
+        p.tileAnims := try readAnims(var r, tileAnims)
+    return Ok(p)
+
+function signedWord(w: UInt16): Int16
+    return if w > 32767 then Int16(Integer(w) - 65536) else Int16(w)
+
+function parseVersion(var r: FileReader, version: Integer): Result[SpriteProject, String]
+    case version of
+        1: return parseV1(var r)
+        2: return parseV2(var r)
+        3, 4, 5: return parseV3V4V5(var r, version)
+        else: return Err(located(r, "SPD version {version} is not supported yet"))
+
+export function isSpd(data: List[Byte]): Boolean
+    return length(data) >= 3 and data[0] = $53 and data[1] = $50 and data[2] = $44
+
+{ Whether `data` has the size of a headerless .spd, of SpritePad 1.8. }
+export function isHeaderless(data: List[Byte]): Boolean
+    return length(data) >= 67 and (length(data) - 3) mod 64 = 0 and not isSpd(data)
+
+{ Parses a whole .spd file. }
+export function parseSpd(data: List[Byte]): Result[SpriteProject, String]
+    var r := FileReader(data: data)
+    if isHeaderless(data) then
+        if length(data) > 3 + 64 * 1024 then
+            return Err(located(r, "more than 1024 sprites"))
+        return parseV0(var r)
+    if length(data) < 4 or not isSpd(data) then
+        return Err(located(r, "not a SpritePad project (no SPD signature)"))
+    r.pos := 3
+    let version := Integer(try readU8(var r))
+    let p := try parseVersion(var r, version)
+    if r.pos <> length(r.data) then
+        return Err(located(r, "{length(r.data) - r.pos} bytes after the last part"))
+    return Ok(p)
+
+{ Parses the `.spr` of SpritePad 1.3 to 1.7 (sprites only: 64 bytes each, 1 to 256 of
+  them) and its `.spr.inf`, empty when there is none. As SpritePad 1.5, it takes the
+  colours from an `inf` of exactly 3 bytes (cut to their low nibble) and otherwise has them
+  all 0.
+
+  Also Sprite Painter 1.2 (no samples; layout from the SpritePad 1.5 ReadMe): an `inf` of a
+  colour byte per sprite and then the 3 colours. The colour byte is taken as a 64th byte
+  (bit 7 multicolour, bits 0-3 colour), and the `.spr` may hold 63 or 64 bytes per sprite.
+  A `.spr` of 63 byte sprites without an `inf` (perhaps Sprite Painter 1.0 and 1.1) is read
+  too. }
+export function parseSpr(spr: List[Byte], inf: List[Byte] := []): Result[SpriteProject, String]
+    var r := FileReader(data: spr)
+    let size := length(spr)
+    let infSize := length(inf)
+    let coloured := infSize - 3
+    let painter := coloured > 0 and (size = 63 * coloured or size = 64 * coloured)
+    let bare := infSize = 0 and size mod 64 <> 0 and size mod 63 = 0
+    let spriteSize := if painter then size div coloured else if bare then 63 else 64
+    if size = 0 or size mod spriteSize <> 0 or size > spriteSize * 256 then
+        return Err(located(r, "a .spr holds 1 to 256 sprites of 64 bytes, not {size} bytes"))
+    var p := SpriteProject(version: SprVersion)
+    if infSize = 3 or painter then
+        for i := 0 to 2 do
+            p.colours[i] := inf[coloured + i] and $0F
+    p.sprites := try readSprites(var r, size div spriteSize, size: spriteSize)
+    if painter then
+        for i := 0 to length(p.sprites) - 1 do
+            p.sprites[i].attributes := inf[i]
+    return Ok(p)
+
+{ ---------------------------------------------------------------- what a version holds }
+
+{ What no version can write: a project that doesn't hold together. }
+function problem(p: SpriteProject): Option[String]
+    if length(p.sprites) = 0 then
+        return Some("no sprites")
+    if p.tileSystem then
+        if length(p.tiles) = 0 then
+            return Some("the tile system is on, but there are no tiles")
+        if p.tileWidth < 1 or p.tileHeight < 1 then
+            return Some("tile size {p.tileWidth} x {p.tileHeight} is under 1 x 1")
+        let cellCount := p.tileWidth * p.tileHeight
+        for i := 0 to length(p.tiles) - 1 do
+            let n := length(p.tiles[i].cells)
+            if n <> cellCount then
+                return Some("tile {i} has {n} cells, not {cellCount}")
+    return None
+
+{ Keeps the top left `width` x `height` sprites of every tile. }
+procedure cropTiles(var p: SpriteProject, width, height: Integer, var leftOut: List[String])
+    if not p.tileSystem or (p.tileWidth <= width and p.tileHeight <= height) then
+        return
+    let size := "{p.tileWidth} x {p.tileHeight}"
+    add(var leftOut, "tile cells past {width} x {height} (the tiles are {size})")
+    let w := min(p.tileWidth, width)
+    let h := min(p.tileHeight, height)
+    for i := 0 to length(p.tiles) - 1 do
+        p.tiles[i].cells := cutCells(p.tiles[i].cells, oldWidth: p.tileWidth, width: w, height: h)
+    p.tileWidth := w
+    p.tileHeight := h
+
+{ V1 to V3 have an enabled bit (bit 7) in the animation attributes, and SpritePad 2.0 and
+  2.3 hide animations without it. Projects from other formats have no such bit, so it is
+  set on every animation. }
+procedure enableAnims(var p: SpriteProject)
+    if p.version >= 1 and p.version <= 3 then
+        return
+    for i := 0 to length(p.spriteAnims) - 1 do
+        p.spriteAnims[i].attributes := p.spriteAnims[i].attributes or $80
+    for i := 0 to length(p.tileAnims) - 1 do
+        p.tileAnims[i].attributes := p.tileAnims[i].attributes or $80
+
+{ Up to V3 overlay means the next sprite, so overlays at another distance are left out. }
+procedure dropOverlays(var p: SpriteProject, var leftOut: List[String])
+    if p.spriteOverlay = 1 then
+        return
+    var n := 0
+    for i := 0 to length(p.sprites) - 1 do
+        if hasOverlay(p.sprites[i]) then
+            inc(var n)
+            p.sprites[i].attributes := p.sprites[i].attributes and $EF
+    if n > 0 then
+        add(var leftOut, overlayLine(n, "sprite", distance: Integer(p.spriteOverlay)))
+
+{ As `dropOverlays`, for the tiles. }
+procedure dropTileOverlays(var p: SpriteProject, var leftOut: List[String])
+    if p.tileOverlay = 1 then
+        return
+    var n := 0
+    for i := 0 to length(p.tiles) - 1 do
+        if hasOverlay(p.tiles[i]) then
+            inc(var n)
+            p.tiles[i].attributes := p.tiles[i].attributes and $EF
+    if n > 0 then
+        add(var leftOut, overlayLine(n, "tile", distance: Integer(p.tileOverlay)))
+
+function overlayLine(n: Integer, thing: String, distance: Integer): String
+    let things := counted(n, "{thing}s")
+    let meaning := "up to V3 overlay means the next {thing}"
+    return "the overlay of {things} (overlay distance {distance}; {meaning})"
+
+procedure limit[T](var xs: List[T], count: Integer, what: String, var leftOut: List[String])
+    if length(xs) > count then
+        add(var leftOut, "{counted(length(xs) - count, what)} past {count}")
+        xs := collect(take(iter(xs), count))
+
+procedure cutNames(var p: SpriteProject, var leftOut: List[String])
+    var cut := 0
+    for i := 0 to length(p.tiles) - 1 do
+        let name := cutName(p.tiles[i].name)
+        if length(name) < length(p.tiles[i].name) then
+            inc(var cut)
+            p.tiles[i].name := name
+    if cut > 0 then
+        let names := counted(cut, "tile names")
+        add(var leftOut, "the end of {names} (past 32 chars or a 0 byte)")
+
+{ The lines about tags and names, which V2 to V4 have none of. }
+procedure leaveOutTagsAndNames(p: SpriteProject, version: Integer, var leftOut: List[String])
+    var tags := 0
+    var names := 0
+    for t in p.tiles do
+        if t.tag <> 0 then
+            inc(var tags)
+        if length(t.name) > 0 then
+            inc(var names)
+    if tags > 0 then
+        add(var leftOut, "the tags of {counted(tags, "tiles")} (V{version} has none)")
+    if names > 0 then
+        add(var leftOut, "the names of {counted(names, "tiles")} (V{version} has none)")
+
+procedure dropTiles(var p: SpriteProject)
+    p.tileSystem := false
+    p.tiles := []
+    p.tileAnims := []
+
+{ Drops what the headerless format (or `.spr`, `what`) can't hold: tiles, animations,
+  sprites past 256 (SpritePad Pro refuses more) and overlays when the overlay distance
+  isn't 1. }
+function fitV0(p: SpriteProject, what: String, var leftOut: List[String]): SpriteProject
+    limit(var p.sprites, 256, "sprites", var leftOut)
+    if p.tileSystem then
+        add(var leftOut, "the tiles ({what} has none)")
+    if length(p.spriteAnims) + length(p.tileAnims) > 0 then
+        add(var leftOut, "the animations ({what} has none)")
+    dropTiles(var p)
+    p.spriteAnims := []
+    dropOverlays(var p, var leftOut)
+    return p
+
+{ Drops what V1 can't hold: tiles, tile animations, sprites and animations past 256,
+  animations with frames above 255, and overlays when the overlay distance isn't 1. V1
+  always holds an animation, so a project without one gets a blank one (not enabled). See
+  `enableAnims` for the enabled bit. }
+function fitV1(p: SpriteProject, var leftOut: List[String]): SpriteProject
+    limit(var p.sprites, 256, "sprites", var leftOut)
+    if p.tileSystem then
+        add(var leftOut, "the tiles (V1 has none)")
+    if length(p.tileAnims) > 0 then
+        add(var leftOut, "the tile animations (V1 has none)")
+    dropTiles(var p)
+    let low := for a in p.spriteAnims do if a.first <= 255 and a.last <= 255 then a else continue
+    let high := length(p.spriteAnims) - length(low)
+    if high > 0 then
+        add(var leftOut, "{counted(high, "sprite animations")} with frames above 255")
+    p.spriteAnims := low
+    limit(var p.spriteAnims, 256, "sprite animations", var leftOut)
+    enableAnims(var p)
+    if length(p.spriteAnims) = 0 then
+        add(var p.spriteAnims, Animation())
+    dropOverlays(var p, var leftOut)
+    return p
+
+{ Drops what V2 can't hold, or SpritePad 2.3 won't load: sprites past 4096, tiles and
+  animations past 256, tile cells past 4 either way, tile animations, and overlays when the
+  overlay distance isn't 1. Tile attributes, tags and names are not written. See
+  `enableAnims` for the enabled bit. }
+function fitV2(p: SpriteProject, var leftOut: List[String]): SpriteProject
+    limit(var p.sprites, 4096, "sprites", var leftOut)
+    if not p.tileSystem then
+        p.tiles := []
+    limit(var p.tiles, 256, "tiles", var leftOut)
+    cropTiles(var p, 4, 4, var leftOut)
+    let overlays := length(for t in p.tiles do if hasOverlay(t) then t else continue)
+    if overlays > 0 then
+        let tiles := counted(overlays, "tiles")
+        add(var leftOut, "the overlay of {tiles} (V2 has no tile attributes)")
+    leaveOutTagsAndNames(p, 2, var leftOut)
+    if length(p.tileAnims) > 0 then
+        add(var leftOut, "the tile animations (V2 has none)")
+    p.tileAnims := []
+    limit(var p.spriteAnims, 256, "sprite animations", var leftOut)
+    enableAnims(var p)
+    dropOverlays(var p, var leftOut)
+    return p
+
+{ Drops what V5 can't hold: sprites and tiles past 65535, tile cells past 255 either way,
+  animations past 256 and name chars past 32 or a 0 byte. For V3 and V4, also the tags and
+  names, which they have none of; for V3 also overlays at another distance than 1, and see
+  `enableAnims` for the enabled bit. }
+function fitV3V4V5(
+    p: SpriteProject,
+    version: Integer,
+    var leftOut: List[String],
+): SpriteProject
+    limit(var p.sprites, 65535, "sprites", var leftOut)
+    if not p.tileSystem then
+        p.tiles := []
+    limit(var p.tiles, 65535, "tiles", var leftOut)
+    cropTiles(var p, 255, 255, var leftOut)
+    if version <= 4 then
+        leaveOutTagsAndNames(p, version, var leftOut)
+    else
+        cutNames(var p, var leftOut)
+    limit(var p.spriteAnims, 256, "sprite animations", var leftOut)
+    limit(var p.tileAnims, 256, "tile animations", var leftOut)
+    if version = 3 then
+        enableAnims(var p)
+        dropOverlays(var p, var leftOut)
+        dropTileOverlays(var p, var leftOut)
+    return p
+
+{ ------------------------------------------------------------------------ writing }
+
+function spdWriter(version: Integer): FileWriter
+    return FileWriter(data: [$53, $50, $44, Byte(version)])
+
+procedure writeSpriteColours(var w: FileWriter, p: SpriteProject)
+    for c in p.colours do
+        writeU8(var w, c)
+
+procedure writeSprites(var w: FileWriter, p: SpriteProject)
+    for s in p.sprites do
+        for b in s.data do
+            writeU8(var w, b)
+        writeU8(var w, s.attributes)
+
+procedure writeAnims(var w: FileWriter, anims: List[Animation])
+    for a in anims do
+        writeU16(var w, Integer(a.first))
+    for a in anims do
+        writeU16(var w, Integer(a.last))
+    writeTimers(var w, anims)
+
+procedure writeTimers(var w: FileWriter, anims: List[Animation])
+    for a in anims do
+        writeU8(var w, a.timer)
+    for a in anims do
+        writeU8(var w, a.attributes)
+
+{ Like SpritePad, 0 when the tiles are off. }
+procedure writeTileSize(var w: FileWriter, p: SpriteProject)
+    writeU8(var w, if p.tileSystem then Byte(p.tileWidth) else 0)
+    writeU8(var w, if p.tileSystem then Byte(p.tileHeight) else 0)
+
+procedure writeTileCells(var w: FileWriter, p: SpriteProject)
+    for t in p.tiles do
+        writeU16s(var w, t.cells)
+
+{ The parts there are: bit 0 tiles, 1 sprite animations, 2 tile animations. }
+function partFlags(p: SpriteProject): Byte
+    let tiles: Byte := if p.tileSystem then 1 else 0
+    let spriteAnims: Byte := if length(p.spriteAnims) > 0 then 2 else 0
+    let tileAnims: Byte := if length(p.tileAnims) > 0 then 4 else 0
+    return tiles or spriteAnims or tileAnims
+
+function formatV0(p: SpriteProject): List[Byte]
+    var w := FileWriter()
+    writeSpriteColours(var w, p)
+    writeSprites(var w, p)
+    return w.data
+
+function formatV1(p: SpriteProject): List[Byte]
+    var w := spdWriter(1)
+    writeU8(var w, Byte(length(p.sprites) - 1))
+    writeU8(var w, Byte(length(p.spriteAnims) - 1))
+    writeSpriteColours(var w, p)
+    writeSprites(var w, p)
+    for a in p.spriteAnims do
+        writeU8(var w, Byte(a.first))
+    for a in p.spriteAnims do
+        writeU8(var w, Byte(a.last))
+    writeTimers(var w, p.spriteAnims)
+    return w.data
+
+function formatV2(p: SpriteProject): List[Byte]
+    var w := spdWriter(2)
+    writeU8(var w, partFlags(p))
+    writeU16(var w, length(p.sprites))
+    writeU16(var w, length(p.tiles))
+    writeU16(var w, length(p.spriteAnims))
+    writeTileSize(var w, p)
+    writeSpriteColours(var w, p)
+    writeSprites(var w, p)
+    writeTileCells(var w, p)
+    writeAnims(var w, p.spriteAnims)
+    return w.data
+
+{ V4 has no tile tags and names, V3 also no overlay distances. }
+function formatV3V4V5(p: SpriteProject, version: Integer): List[Byte]
+    var w := spdWriter(version)
+    writeU8(var w, partFlags(p))
+    writeU16(var w, length(p.sprites))
+    writeU16(var w, length(p.tiles))
+    writeU8(var w, Byte(max(length(p.spriteAnims) - 1, 0)))
+    writeU8(var w, Byte(max(length(p.tileAnims) - 1, 0)))
+    writeTileSize(var w, p)
+    writeSpriteColours(var w, p)
+    if version >= 4 then
+        writeU16(var w, Integer(p.spriteOverlay))
+        writeU16(var w, Integer(p.tileOverlay))
+    writeSprites(var w, p)
+    if p.tileSystem then
+        writeTileCells(var w, p)
+        for t in p.tiles do
+            writeU8(var w, t.attributes)
+        if version = 5 then
+            for t in p.tiles do
+                writeU8(var w, t.tag)
+            for t in p.tiles do
+                writeZString(var w, t.name)
+    writeAnims(var w, p.spriteAnims)
+    writeAnims(var w, p.tileAnims)
+    return w.data
+
+{ Formats `p` as the `.spr` and `.spr.inf` of SpritePad 1.3 to 1.7. Leaves out the same as
+  `toSpd` does for the headerless format. }
+export function toSpr(p: SpriteProject, var leftOut: List[String]): Result[SprFiles, String]
+    if problem(p) is Some(message) then
+        return Err(message)
+    p := fitV0(p, "a .spr", var leftOut)
+    var spr := FileWriter()
+    writeSprites(var spr, p)
+    return Ok(SprFiles(spr: spr.data, inf: collect(iter(p.colours))))
+
+{ Formats `p` as the `.spr` and `.spr.inf` of Sprite Painter 1.2, as far as its layout is
+  known (see `parseSpr`): the `.inf` holds each sprite's 64th byte and then the 3 colours.
+  The `.spr` keeps the 64th bytes too, so SpritePad 1.3 to 1.7 read it (without the
+  colours: their `.inf` is 3 bytes). }
+export function toSprPainter(
+    p: SpriteProject,
+    var leftOut: List[String],
+): Result[SprFiles, String]
+    var files := try toSpr(p, var leftOut)
+    let attributes := for i := 0 to length(files.spr) div 64 - 1 do files.spr[i * 64 + 63]
+    files.inf := concat(attributes, files.inf)
+    return Ok(files)
+
+{ Formats `p` as a .spd file of version 0 (headerless) to 5. What the version can't hold is
+  left out (see the `fit` functions), with a line in `leftOut` for each. An `Err` for other
+  versions and for projects that don't hold together, such as one without sprites. }
+export function toSpd(
+    p: SpriteProject,
+    version: Integer,
+    var leftOut: List[String],
+): Result[List[Byte], String]
+    if problem(p) is Some(message) then
+        return Err(message)
+    case version of
+        0: return Ok(formatV0(fitV0(p, "the headerless format", var leftOut)))
+        1: return Ok(formatV1(fitV1(p, var leftOut)))
+        2: return Ok(formatV2(fitV2(p, var leftOut)))
+        3, 4, 5: return Ok(formatV3V4V5(fitV3V4V5(p, version, var leftOut), version))
+        else: return Err("writing SPD version {version} is not supported yet")

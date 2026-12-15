@@ -1,0 +1,170 @@
+unit Spm
+
+{ Spritemate project files (.spm), as sprite projects. The layout is described in
+  docs/spritepad.md. }
+
+uses Encoding, Json, Spd, Strings
+
+const
+    { `version` of a project read from a Spritemate `.spm`. }
+    export SpmVersion = -2
+
+    { The Spritemate release whose source we followed. }
+    WriterVersion = "26.07.29"
+
+{ A pen of a pixel: 0 to 3, or in files of old Spritemates "t", "i", "m1", "m2". }
+function pen(j: JValue, what: String): Result[Integer, String]
+    let named := case asString(j).getOr("") of
+        "t": 0
+        "i": 1
+        "m1": 2
+        "m2": 3
+        else: -1
+    let n := asInteger(j).getOr(named)
+    if n < 0 or n > 3 then
+        return Err("{what}: not a pen: {toString(j)}")
+    return Ok(n)
+
+function colourOf(j: JValue, what: String): Result[Byte, String]
+    let n := asInteger(j).getOr(-1)
+    if n < 0 or n > 15 then
+        return Err("{what} must be 0 to 15, not {toString(j)}")
+    return Ok(Byte(n))
+
+{ The shared colour `key`, which old files call `oldKey`. }
+function sharedColour(colors: JValue, key, oldKey: String): Result[Byte, String]
+    let new := field(colors, key)
+    let j := if isNull(new) then field(colors, oldKey) else new
+    if isNull(j) then
+        return Err("no colour {key} in colors")
+    return colourOf(j, "colour {key}")
+
+{ `bit` when the member `key` is true. }
+function flagBit(j: JValue, key: String, bit: Byte): Byte
+    return if asBoolean(field(j, key)).getOr(false) then bit else 0
+
+{ The pen number and the bits of a pixel pair are different: pen 1 is the sprite's colour
+  (bits 10), pen 2 the first shared one (01). The same list turns them back. }
+function swapped(pen: Integer): Integer
+    return case pen of
+        1: 2
+        2: 1
+        else: pen
+
+function parseSprite(j: JValue, i: Integer): Result[Sprite, String]
+    let what := "sprite {i}"
+    if not (j is JObject(_)) then
+        return Err("{what} is not an object")
+    var s := Sprite(attributes: try colourOf(field(j, "color"), "{what} colour"))
+    let wide := flagBit(j, "double_x", bit: $20)
+    let high := flagBit(j, "double_y", bit: $40)
+    let modes := flagBit(j, "multicolor", bit: $80) or flagBit(j, "overlay", bit: $10)
+    s.attributes := s.attributes or wide or high or modes
+    let rows := items(field(j, "pixels"))
+    if length(rows) <> 21 then
+        return Err("{what} needs 21 rows of pixels")
+    for y := 0 to 20 do
+        let row := items(rows[y])
+        if length(row) <> 24 then
+            return Err("{what}, row {y} needs 24 pixels")
+        for b := 0 to 2 do
+            var v := 0
+            if isMulticolour(s) then
+                { A pixel of a multicolour sprite is 2 entries wide; the first counts. }
+                for k := 0 to 3 do
+                    v := (v shl 2) or swapped(try pen(row[b * 8 + k * 2], what))
+            else
+                for k := 0 to 7 do
+                    let set := try pen(row[b * 8 + k], what) <> 0
+                    v := (v shl 1) or (if set then 1 else 0)
+            s.data[y * 3 + b] := Byte(v)
+    return Ok(s)
+
+{ Parses a whole .spm file. It takes the sprites (pixels, colour, multicolour, expansion,
+  overlay) and the three shared colours; the rest (names, the drawing pen, animation
+  settings) is not kept. }
+export function parseSpm(data: List[Byte]): Result[SpriteProject, String]
+    let parsed := parse(fromBytes(data))
+    if parsed is Err(message) then
+        return Err("not a Spritemate project: {message}")
+    let j := parsed.get()
+    let colors := field(j, "colors")
+    if not (field(j, "sprites") is JArray(_)) then
+        return Err("not a Spritemate project (no sprites)")
+    if not (colors is JObject(_)) then
+        return Err("not a Spritemate project (no colors)")
+    let sprites := items(field(j, "sprites"))
+    if length(sprites) = 0 then
+        return Err("a Spritemate project without sprites")
+    if length(sprites) > 1024 then
+        return Err("more than 1024 sprites")
+    var p := SpriteProject(version: SpmVersion)
+    p.colours[0] := try sharedColour(colors, "0", "t")
+    p.colours[1] := try sharedColour(colors, "2", "m1")
+    p.colours[2] := try sharedColour(colors, "3", "m2")
+    for i := 0 to length(sprites) - 1 do
+        add(var p.sprites, try parseSprite(sprites[i], i))
+    return Ok(p)
+
+function member(key: String, value: JValue): Member
+    return Member(key: key, value: value)
+
+function pixelRow(s: Sprite, y: Integer): JValue
+    var row: List[JValue] := []
+    for b := 0 to 2 do
+        let v := Integer(s.data[y * 3 + b])
+        for k := 0 to 7 do
+            if isMulticolour(s) then
+                add(var row, number(swapped((v shr (6 - k div 2 * 2)) and 3)))
+            else
+                add(var row, number((v shr (7 - k)) and 1))
+    return JArray(row)
+
+function spriteJson(s: Sprite, i: Integer): JValue
+    return JObject(
+        [
+            member("name", JString("sprite{i}")),
+            member("color", number(Integer(colour(s)))),
+            member("multicolor", JBoolean(isMulticolour(s))),
+            member("double_x", JBoolean(isWide(s))),
+            member("double_y", JBoolean(isHigh(s))),
+            member("overlay", JBoolean(hasOverlay(s))),
+            member("pixels", JArray(for y := 0 to 20 do pixelRow(s, y))),
+        ],
+    )
+
+{ Formats `p` as a Spritemate project. Leaves out what it can't hold, with a line in
+  `leftOut` for each: the tile system and animations. An `Err` for a project without
+  sprites or with more than 1024. }
+export function toSpm(p: SpriteProject, var leftOut: List[String]): Result[List[Byte], String]
+    let count := length(p.sprites)
+    if count = 0 then
+        return Err("a Spritemate project needs a sprite")
+    if count > 1024 then
+        return Err("more than 1024 sprites")
+    if length(p.tiles) > 0 then
+        add(var leftOut, "{length(p.tiles)} tile(s) (Spritemate has none)")
+    if length(p.spriteAnims) > 0 or length(p.tileAnims) > 0 then
+        add(var leftOut, "animations (Spritemate keeps its own kind)")
+    let colours := for c in p.colours do number(Integer(c))
+    let animation := [
+        member("startSprite", number(0)),
+        member("endSprite", number(count - 1)),
+        member("fps", number(6)),
+        member("mode", JString("restart")),
+        member("doubleX", JBoolean(false)),
+        member("doubleY", JBoolean(false)),
+    ]
+    let colors := [member("0", colours[0]), member("2", colours[1]), member("3", colours[2])]
+    let j := JObject(
+        [
+            member("version", JString(WriterVersion)),
+            member("filename", JString("untitled")),
+            member("colors", JObject(colors)),
+            member("sprites", JArray(for i := 0 to count - 1 do spriteJson(p.sprites[i], i))),
+            member("current_sprite", number(0)),
+            member("pen", number(1)),
+            member("animation", JObject(animation)),
+        ],
+    )
+    return Ok(bytes(toString(j)))

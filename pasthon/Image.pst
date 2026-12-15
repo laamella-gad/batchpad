@@ -1,0 +1,210 @@
+unit Image
+
+{ Indexed images and their PNG, BMP and GIF output, for the previews of `png`, `bmp` and
+  `gif` (docs/cli.md). }
+
+uses Hashes, Palettes, Strings
+
+type
+    export Picture = record
+        export width: Integer
+        export height: Integer
+        { Colour numbers, row by row. }
+        export pixels: List[Byte]
+
+export function newPicture(width, height: Integer, fill: Byte): Picture
+    let pixels := for i := 1 to width * height do fill
+    return Picture(width: width, height: height, pixels: pixels)
+
+procedure append(var data: List[Byte], more: List[Byte])
+    for b in more do
+        add(var data, b)
+
+{ `count` bytes of `n`, the highest first. }
+function highFirst(n: Integer, count: Integer): List[Byte]
+    return for i := 1 to count do Byte((n shr (8 * (count - i))) and $FF)
+
+{ `count` bytes of `n`, the lowest first. }
+function lowFirst(n: Integer, count: Integer): List[Byte]
+    return for i := 0 to count - 1 do Byte((n shr (8 * i)) and $FF)
+
+{ Adds row `y` of `p`, each pixel `scale` times as wide. Pixels count modulo the palette's
+  size, a power of two: 16 for the C64, 128 for the TED. }
+procedure appendRow(
+    var data: List[Byte],
+    p: Picture,
+    y: Integer,
+    scale: Integer,
+    colourCount: Integer,
+)
+    let mask := Byte(colourCount - 1)
+    for x := 0 to p.width - 1 do
+        let c := p.pixels[y * p.width + x] and mask
+        for i := 1 to scale do
+            add(var data, c)
+
+{ -------------------------------------------------------------------------- PNG }
+
+function chunk(kind: String, data: List[Byte]): List[Byte]
+    let body := concat(bytes(kind), data)
+    let sum := highFirst(Integer(crc32(body)), count: 4)
+    return concat(concat(highFirst(length(data), count: 4), body), sum)
+
+{ A zlib stream of stored (uncompressed) blocks. }
+function zlibStored(data: List[Byte]): List[Byte]
+    var stream: List[Byte] := [$78, $01]
+    var at := 0
+    var isLast := false
+    while not isLast do
+        let size := min($FFFF, length(data) - at)
+        isLast := at + size >= length(data)
+        add(var stream, Byte(if isLast then 1 else 0))
+        append(var stream, more: lowFirst(size, count: 2))
+        append(var stream, more: lowFirst(size xor $FFFF, count: 2))
+        for i := at to at + size - 1 do
+            add(var stream, data[i])
+        inc(var at, size)
+    append(var stream, more: highFirst(Integer(adler32(data)), count: 4))
+    return stream
+
+{ An 8 bit indexed PNG, each pixel `scale` times as wide and high. }
+export function toPng(p: Picture, palette: Palette, scale: Integer := 1): List[Byte]
+    var rows: List[Byte] := []
+    for y := 0 to p.height - 1 do
+        for i := 1 to scale do
+            add(var rows, 0)
+            appendRow(var rows, p, y, scale: scale, colourCount: length(palette))
+    var header := highFirst(p.width * scale, count: 4)
+    append(var header, more: highFirst(p.height * scale, count: 4))
+    append(var header, more: [8, 3, 0, 0, 0])
+    var colours: List[Byte] := []
+    for c in palette do
+        append(var colours, more: highFirst(c, count: 3))
+    var png: List[Byte] := [$89, $50, $4E, $47, $0D, $0A, $1A, $0A]
+    append(var png, more: chunk("IHDR", header))
+    append(var png, more: chunk("PLTE", colours))
+    append(var png, more: chunk("IDAT", zlibStored(rows)))
+    append(var png, more: chunk("IEND", []))
+    return png
+
+{ -------------------------------------------------------------------------- BMP }
+
+{ An uncompressed 8 bit BMP (Windows BITMAPINFOHEADER) with `palette` as its colour table,
+  each pixel `scale` times as wide and high; rows bottom first, padded to 4 bytes. }
+export function toBmp(p: Picture, palette: Palette, scale: Integer := 1): List[Byte]
+    let width := p.width * scale
+    let height := p.height * scale
+    let padding := (4 - width mod 4) mod 4
+    let size := (width + padding) * height
+    let offset := 14 + 40 + 4 * length(palette)
+    var bmp := bytes("BM")
+    for n in [offset + size, 0, offset, 40, width, height] do
+        append(var bmp, more: lowFirst(n, count: 4))
+    append(var bmp, more: [1, 0, 8, 0])
+    for n in [0, size, 2835, 2835, length(palette), 0] do
+        append(var bmp, more: lowFirst(n, count: 4))
+    for c in palette do
+        append(var bmp, more: lowFirst(c, count: 4))
+    for y := p.height - 1 downto 0 do
+        for i := 1 to scale do
+            appendRow(var bmp, p, y, scale: scale, colourCount: length(palette))
+            for j := 1 to padding do
+                add(var bmp, 0)
+    return bmp
+
+{ -------------------------------------------------------------------------- GIF }
+
+type
+    BitWriter = record
+        data: List[Byte] := []
+        bits: Integer := 0
+        count: Integer := 0
+
+const
+    ClearCode = 16
+    EndCode = 17
+
+procedure put(var w: BitWriter, code: Integer, size: Integer)
+    w.bits := w.bits or (code shl w.count)
+    inc(var w.count, size)
+    while w.count >= 8 do
+        add(var w.data, Byte(w.bits and $FF))
+        w.bits := w.bits shr 8
+        dec(var w.count, 8)
+
+{ GIF's LZW for 4 bit pixels, as sub-blocks of at most 255 bytes. }
+function lzw(pixels: List[Byte]): List[Byte]
+    var w := BitWriter()
+    var codes: Map[Integer, Integer] := [:]
+    var next := EndCode + 1
+    var size := 5
+    put(var w, ClearCode, size: size)
+    var prefix := -1
+    for p in pixels do
+        if prefix < 0 then
+            prefix := Integer(p)
+            continue
+        let key := prefix * 16 + Integer(p)
+        if get(codes, key) is Some(code) then
+            prefix := code
+            continue
+        put(var w, prefix, size: size)
+        if next < 4096 then
+            codes[key] := next
+            if next = 1 shl size then
+                inc(var size)
+            inc(var next)
+        else
+            put(var w, ClearCode, size: size)
+            codes := [:]
+            next := EndCode + 1
+            size := 5
+        prefix := Integer(p)
+    if prefix >= 0 then
+        put(var w, prefix, size: size)
+    put(var w, EndCode, size: size)
+    if w.count > 0 then
+        add(var w.data, Byte(w.bits and $FF))
+    var blocks: List[Byte] := []
+    var at := 0
+    while at < length(w.data) do
+        let count := min(255, length(w.data) - at)
+        add(var blocks, Byte(count))
+        for i := at to at + count - 1 do
+            add(var blocks, w.data[i])
+        inc(var at, count)
+    add(var blocks, 0)
+    return blocks
+
+{ An animated GIF that plays the `frames`, at least one and all of one size, `delay`
+  hundredths of a second each, and repeats. `palette` has 16 colours. }
+export function toGif(
+    frames: List[Picture],
+    palette: Palette,
+    delay: Integer,
+    scale: Integer := 1,
+): List[Byte]
+    let width := lowFirst(frames[0].width * scale, count: 2)
+    let size := concat(width, lowFirst(frames[0].height * scale, count: 2))
+    var gif := bytes("GIF89a")
+    append(var gif, more: size)
+    { A 16 colour global table. }
+    append(var gif, more: [$F3, 0, 0])
+    for c in palette do
+        append(var gif, more: highFirst(c, count: 3))
+    append(var gif, more: [$21, $FF, $0B])
+    append(var gif, more: bytes("NETSCAPE2.0"))
+    append(var gif, more: [3, 1, 0, 0, 0])
+    for f in frames do
+        append(var gif, more: [$21, $F9, 4, 0])
+        append(var gif, more: lowFirst(delay, count: 2))
+        append(var gif, more: [0, 0, $2C, 0, 0, 0, 0])
+        append(var gif, more: size)
+        append(var gif, more: [0, 4])
+        var pixels: List[Byte] := []
+        for y := 0 to f.height - 1 do
+            for i := 1 to scale do
+                appendRow(var pixels, f, y, scale: scale, colourCount: 16)
+        append(var gif, more: lzw(pixels))
+    append(var gif, more: bytes(";"))
+    return gif

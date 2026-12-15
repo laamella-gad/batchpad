@@ -1,0 +1,106 @@
+unit TiledTest
+
+{ Tests of `Tiled`, `TiledWrite`, `TiledBin` and of the source files made from Tiled maps,
+  on tests/files/tiled. Run them from the repository's root: `pst test pasthon/tests`. }
+
+uses (
+    AsmOut from "..", Binio from "..", COut from "..", Ctm from "..", InOut from "..",
+    Listing from "..", RawBin from "..", Settings from "..", Strings, Tiled from "..",
+    TiledBin from "..", TiledWrite from ".."
+)
+
+const
+    Folder = "tests/files/tiled"
+    GroundGids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+function read(name: String): TiledMap
+    let text := fromBytes(readWhole("{Folder}/{name}").get())
+    let m := if endsWith(name, suffix: ".tmx") then parseTmx(text) else parseTiledJson(text)
+    return withNamedFiles(m.get(), Folder).get()
+
+function part(m: TiledMap, name: String, o: BinOptions := BinOptions()): List[Byte]
+    return binPart(m, name, o).get()
+
+test "every encoding of the tile data gives the same cells"
+    for name in ["csv.tmx", "csv.json", "base64.tmx", "zlib.tmx", "gzip.tmx", "external.tmx"] do
+        let ground := tileLayer(read(name), "ground").get()
+        assert ground.gids = GroundGids, name
+        assert ground.width = 4 and ground.height = 3, name
+
+test "tile numbers count from 0, flip flags are a part of their own"
+    let m := read("objects.tmx")
+    assert part(m, "map") = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert part(m, "map:sky") = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4]
+    assert part(m, "map-flags:sky") = [0, 0, 0, 0, 0, $80, 0, 0, 0, 0, 0, 0]
+    assert part(m, "tile-tags") = [3, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let area := BinOptions(area: Some(Area(x: 1, y: 1, width: 2, height: 2)))
+    assert part(m, "map", area) = [5, 6, 9, 10]
+
+test "objects: class, x, y, width, height and the fields asked for"
+    let m := withSettings(read("objects.tmx"), ["object-fields=hp, boss"]).get()
+    assert objectClasses(m) = ["alien", "bat", "key"]
+    let bat: List[Byte] := [1, 2, 0, 1, 0, 1, 1, 3, 1]
+    let alien: List[Byte] := [0, 3, 0, 0, 0, 2, 2, 10, 0]
+    let point: List[Byte] := [255, 0, 0, 2, 0, 0, 0, 0, 0]
+    assert part(m, "objects") = concat(concat(bat, alien), point)
+    let inPixels := withSettings(read("objects.tmx"), ["object-units=pixels"]).get()
+    assert part(inPixels, "objects:items") = [2, 8, 0, 16, 0, 8, 8]
+
+test "what isn't there is an error that says so"
+    let m := read("csv.tmx")
+    assert binPart(m, "map:nothing") = Err("the map has no tile layer nothing")
+    assert binPart(m, "objects") = Err("the map has no object layer")
+    assert binPart(m, "chars") = Err("a Tiled map has no part chars")
+    assert parseTmx("<map orientation=\"isometric\"/>") = Err("only orthogonal maps are supported, not isometric")
+    assert parseTmx("<tmx/>") = Err("not a Tiled map (no <map>)")
+    assert parseTiledJson("\{}") = Err("not a Tiled map (no layers or tilewidth)")
+
+test "a map of tiles that isn't as big as it says is refused"
+    let head := "<map width=\"2\" height=\"1\" tilewidth=\"8\" tileheight=\"8\"><layer name=\"a\""
+    let text := "{head} width=\"2\" height=\"1\"><data encoding=\"csv\">1,2,3</data></layer></map>"
+    assert parseTmx(text) = Err("layer a: 2 cells expected, found 3")
+
+test "the chunks of an infinite map are joined"
+    let m := read("infinite.tmx")
+    let layer := tileLayer(m).get()
+    assert m.infinite and length(layer.gids) = layer.width * layer.height
+
+test "an object takes from its template what it doesn't set"
+    let m := read("templates.tmx")
+    let objects := objectLayer(m).get().objects
+    assert any(iter(objects), o => o.template <> "" and o.class <> "")
+    assert any(iter(objects), o => length(o.inherited) > 0)
+
+{ By what is written again: a name an object doesn't set is written empty, so it is in
+  `given` then. }
+test "a written map reads back the same"
+    for name in ["objects.tmx", "csv.json", "templates.tmx", "twotilesets.tmx"] do
+        let m := read(name)
+        let xml := parseTmx(fromBytes(toTmx(m))).get()
+        let json := parseTiledJson(fromBytes(toTiledJson(m))).get()
+        for again in [xml, json] do
+            let r := withNamedFiles(again, Folder).get()
+            assert toTiledJson(r) = toTiledJson(m), name
+            assert r.tilesets = m.tilesets, name
+
+test "into a CharPad project: its chars, the Tiled map"
+    var leftOut: List[String] := []
+    let base := Project(chars: for i := 1 to 12 do CharDef(), mapWidth: 1, mapHeight: 1, map: [0])
+    let p := withMap(read("csv.tmx"), base, var leftOut).get()
+    assert p.mapWidth = 4 and p.mapHeight = 3
+    assert p.map = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert length(leftOut) = 0
+    let few := Project(chars: [CharDef()])
+    assert withMap(read("csv.tmx"), few, var leftOut).isErr()
+
+test "source: labels are named after the layers"
+    let m := read("objects.tmx")
+    let o := SourceOptions(parts: ["map:sky", "objects:items"], prefix: "lv_")
+    let source := listing(m, o).get()
+    let asm := fromBytes(toAsm(source, Dialect.Acme, "", o).get())
+    assert find(asm, sub: "\nlv_map_sky_data\n!byte $00,").isSome()
+    assert find(asm, sub: "\nlv_objects_items_data\n!byte $02,$01,$00,$02,$00,$01,$01\n").isSome()
+    assert find(asm, sub: "\nlv_object_class_bat = 1\n").isSome()
+    let c := fromBytes(toC(source, "", sourceName: "-", o: o).get().source)
+    assert find(c, sub: "__export const unsigned char lv_map_sky_data[] = \{").isSome()
+    assert find(c, sub: "#define lv_object_class_bat 1\n").isSome()

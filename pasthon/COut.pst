@@ -1,0 +1,259 @@
+unit COut
+
+{ C source of a project for oscar64: the blocks and constants of the assembler output as
+  arrays and `#define`s. Options are described in docs/cli.md under c.
+
+  Data is `__export const unsigned char` arrays, so oscar64 keeps them whether or not the
+  program uses them. `--org` places a part with `#pragma section`, `region` and `data`. Tile
+  names are byte arrays and a pointer table, not strings: oscar64 translates strings with
+  `-psci`, even the escapes in them, and the bytes must stay as stored. }
+
+uses Binio, Listing, Strings
+
+type
+    export CSource = record
+        export source: List[Byte]
+        { Empty when no header was asked for. }
+        export header: List[Byte]
+
+    Writer = record
+        prefix: String
+        defined: Set[String] := []
+        { `#define` lines, comments and blank lines: the constants. }
+        defines: List[String] := []
+        { `extern` declarations. }
+        declarations: List[String] := []
+        { The names of the event functions, whose prototypes both files need. }
+        functions: List[String] := []
+        { The arrays and functions. }
+        data: List[String] := []
+
+const
+    Keywords = [
+        "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
+        "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
+        "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+        "unsigned", "void", "volatile", "while", "bool", "true", "false", "class", "new", "delete",
+        "this", "template", "namespace", "public", "private", "main", "null",
+    ]
+
+function isIdentifier(s: String): Boolean
+    let text := bytes(s)
+    if length(text) = 0 or (text[0] >= 48 and text[0] <= 57) then
+        return false
+    return all(iter(text), c => isNameByte(c))
+
+{ `name` with the prefix; an error when it can't be defined (again). }
+function define(var w: Writer, name: String): Result[String, String]
+    let full := "{w.prefix}{name}"
+    if full in Keywords then
+        return Err("{full} is a C keyword; use --prefix")
+    if full in w.defined then
+        return Err("{full} would be defined twice")
+    add(var w.defined, full)
+    return Ok(full)
+
+function constant(
+    var w: Writer,
+    name: String,
+    value: String,
+    note: String := "",
+): Result[Integer, String]
+    let full := try define(var w, name)
+    let isHex := startsWith(value, prefix: "$")
+    let number := if isHex then "0x{slice(value, 1, byteLength(value))}" else value
+    let ending := if note = "" then "" else " // {note}"
+    add(var w.defines, "#define {full} {number}{ending}")
+    return Ok(0)
+
+{ Adds a declaration and the definition, `rows` of values between braces. }
+procedure table(var w: Writer, declaration: String, rows: List[String])
+    add(var w.declarations, "extern {declaration};")
+    add(var w.data, "__export {declaration} = \{")
+    for i := 0 to length(rows) - 1 do
+        add(var w.data, "    {rows[i]}{if i < length(rows) - 1 then "," else ""}")
+    add(var w.data, "};")
+
+function byteArray(var w: Writer, name: String, data: List[Byte]): Result[Integer, String]
+    let full := try define(var w, name)
+    table(var w, "const unsigned char {full}[]", hexRows(data, mark: "0x"))
+    return Ok(0)
+
+function eventFunction(var w: Writer, label: String): Result[String, String]
+    let full := "{w.prefix}{label}"
+    if not isIdentifier(full) then
+        return Err("{full} is not a C name; use --prefix with letters, digits and _")
+    if full in Keywords then
+        let fix := "use --prefix or --event-labels normal"
+        return Err("the event label {full} is a C keyword; {fix}")
+    if not (full in w.functions) then
+        add(var w.functions, full)
+    return Ok(full)
+
+{ One block; what asm writes as a label with bytes under it. }
+function emit(var w: Writer, b: Block): Result[Integer, String]
+    add(var w.data, "")
+    if length(b.stubs) > 0 then
+        for s in b.stubs do
+            let full := try eventFunction(var w, s.label)
+            add(var w.data, "// {s.comment}")
+            add(var w.data, "void {full}(void) \{}")
+        return Ok(0)
+    for c in b.comments do
+        add(var w.data, "// {c}")
+    if length(b.pointers) > 0 then
+        { The tile event jump table: function pointers. }
+        var functions: List[String] := []
+        for l in b.pointers do
+            add(var functions, try eventFunction(var w, l))
+        let full := try define(var w, b.label)
+        let count := length(functions)
+        table(var w, "void (* const {full}[{count}])(void)", rowsOfFour(functions))
+    else if length(b.names) > 0 then
+        { Zero-terminated bytes, and a table pointing into them. }
+        var all: List[Byte] := []
+        var places: List[String] := []
+        for name in b.names do
+            add(var places, "&{w.prefix}{b.label}_data[{length(all)}]")
+            for c in name do
+                add(var all, c)
+            add(var all, 0)
+        _ := try byteArray(var w, "{b.label}_data", all)
+        let full := try define(var w, b.label)
+        let count := length(places)
+        table(var w, "const unsigned char * const {full}[{count}]", rowsOfFour(places))
+    else if b.isSeparate then
+        { Lists of their own: no array for the block itself. }
+        for c in b.chunks do
+            _ := try byteArray(var w, c.label, c.data)
+    else
+        var all: List[Byte] := []
+        for c in b.chunks do
+            for value in c.data do
+                add(var all, value)
+        _ := try byteArray(var w, b.label, all)
+    return Ok(0)
+
+{ What the block takes in memory in C: names also have their pointer table, and event
+  functions are code. }
+function sizeInC(b: Block): Integer
+    return if length(b.stubs) > 0 then 0 else size(b) + 2 * length(b.names)
+
+{ Whether `next` belongs with `first` at one address: the other half of a split part, or one
+  more sub-map. }
+function continues(first: Block, next: Block): Boolean
+    if next.part = "" then
+        return true
+    let name := first.part
+    return (
+        endsWith(name, suffix: "-lo")
+        and next.part = "{slice(name, 0, byteLength(name) - 3)}-hi"
+    )
+
+{ Puts the block number `i` at `address`: in a section of its own, in a region of exactly
+  its size, together with what belongs to it (`continues`). }
+function openSection(
+    var w: Writer,
+    blocks: List[Block],
+    i: Integer,
+    address: Integer,
+    o: SourceOptions,
+): Result[Integer, String]
+    let b := blocks[i]
+    var count := sizeInC(b)
+    for j := i + 1 to length(blocks) - 1 do
+        if not continues(b, next: blocks[j]) or isSome(addressFor(o, blocks[j].part)) then
+            break
+        inc(var count, sizeInC(blocks[j]))
+    let stop := address + count
+    if stop > $10000 then
+        let start := dollarHex(address)
+        return Err("--org {b.part}: {count} bytes from {start} go past $ffff")
+    _ := try constant(var w, "addr_{b.label}", value: dollarHex(address))
+    let section := "{w.prefix}sec_{b.label}"
+    let range := "0x{fourDigits(address)}, 0x{fourDigits(stop)}"
+    add(var w.data, "")
+    add(var w.data, "#pragma section({section}, 0)")
+    add(var w.data, "#pragma region({w.prefix}reg_{b.label}, {range}, , , \{{section}})")
+    add(var w.data, "#pragma data({section})")
+    return Ok(0)
+
+function fourDigits(n: Integer): String
+    return lowerCase(hexText(n, digits: 4))
+
+procedure closeSection(var w: Writer)
+    add(var w.data, "")
+    add(var w.data, "#pragma data(data)")
+
+{ Writes the blocks, those with an address in a section. Unlike asm, what follows is not
+  dragged along: the section ends there. }
+function emitAll(var w: Writer, blocks: List[Block], o: SourceOptions): Result[Integer, String]
+    { The block the open section started with. }
+    var first: Option[Integer] := None
+    for i := 0 to length(blocks) - 1 do
+        let address := addressFor(o, blocks[i].part)
+        if first is Some(f) then
+            if isSome(address) or not continues(blocks[f], next: blocks[i]) then
+                closeSection(var w)
+                first := None
+        if address is Some(a) then
+            _ := try openSection(var w, blocks, i, address: a, o: o)
+            first := Some(i)
+        _ := try emit(var w, blocks[i])
+    if isSome(first) then
+        closeSection(var w)
+    return Ok(0)
+
+{ The name that keeps a header from being read twice. }
+function guardName(header: String): String
+    let name := for c in bytes(upperCase(header)) do if isNameByte(c) then c else 95
+    return "BATCHPAD_{fromBytes(name)}"
+
+{ The source of `l`. With a `header` (a file name without its folder), also the header with
+  the constants and declarations: the source includes it, and it has the `#pragma compile` of
+  the source, named `sourceName`, so a program that includes the header gets the data. }
+export function toC(
+    l: SourceListing,
+    header: String,
+    sourceName: String,
+    o: SourceOptions,
+): Result[CSource, String]
+    var w := Writer(prefix: o.prefix)
+    for h in l.head do
+        case h of
+            BlankLine(_): add(var w.defines, "")
+            CommentLine(text): add(var w.defines, "// {text}")
+            ConstantLine(c): _ := try constant(var w, c.name, value: c.value)
+    let what := if length(o.org) > 0 then "addresses and sizes" else "sizes"
+    w.defines := concat(w.defines, ["", "", "// Data block {what}...", ""])
+    _ := try emitAll(var w, l.blocks, o)
+    for b in l.blocks do
+        if length(b.stubs) = 0 then
+            let count := "({counted(size(b), "bytes")})"
+            _ := try constant(var w, "size_{b.label}", value: dollarHex(size(b)), note: count)
+    let from := if o.source = "" then "" else " from {o.source}"
+    let intro := ["// Generated by batchpad{from}{l.origin}.", "// Compile with oscar64.", ""]
+    let prototypes := for f in w.functions do "void {f}(void);"
+    let constants := concat(concat(w.defines, [""]), prototypes)
+    if header = "" then
+        let lines := concat(concat(intro, constants), w.data)
+        return Ok(CSource(source: joinedLines(lines, o.crlf), header: []))
+    let guard := guardName(header)
+    let top := ["#ifndef {guard}", "#define {guard}", "#pragma compile(\"{sourceName}\")", ""]
+    let headerLines := concat(
+        concat(concat(intro, top), constants),
+        concat(w.declarations, ["", "#endif"]),
+    )
+    let sourceLines := concat(concat(intro, ["#include \"{header}\""]), w.data)
+    return Ok(
+        CSource(
+            source: joinedLines(sourceLines, o.crlf),
+            header: joinedLines(headerLines, o.crlf),
+        ),
+    )
+
+{ An error when `prefix` can't start a C name. }
+export function checkPrefix(prefix: String): Result[Integer, String]
+    if prefix <> "" and not isIdentifier(prefix) then
+        return Err("--prefix {prefix} is not the start of a C name")
+    return Ok(0)

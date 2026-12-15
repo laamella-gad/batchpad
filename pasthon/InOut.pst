@@ -1,0 +1,46 @@
+unit InOut
+
+{ Reading and writing whole files, `-` being standard input or output. }
+
+uses C, Files, LibC
+
+type
+    { A file to write. }
+    export Output = record
+        export path: String
+        export data: List[Byte]
+
+export function readWhole(path: String): Result[List[Byte], String]
+    if open(if path = "-" then "/dev/stdin" else path) is Ok(f) then
+        if readAllBytes(f) is Ok(data) then
+            return Ok(data)
+    return Err("cannot open: {path}")
+
+{ Writes to standard output, which may hold any bytes. }
+unsafe function writeStandardOutput(data: List[Byte]): Result[Integer, String]
+    var at := 0
+    while at < length(data) do
+        { In pieces: a list can't be handed to C whole. }
+        let count := min(length(data) - at, 65536)
+        let buffer := malloc(CSize(count))
+        for i := 0 to count - 1 do
+            deref(cast[Ptr[Byte]](buffer) + i) := data[at + i]
+        let written := Integer(cWrite(CInt(1), buffer, CSize(count)))
+        free(buffer)
+        if written <= 0 then
+            return Err("cannot write to standard output")
+        inc(var at, written)
+    return Ok(at)
+
+{ Writes `outputs`. A file that already holds the same is left alone unless `always`, so
+  that build tools don't see a change. }
+export function writeOutputs(outputs: List[Output], always: Boolean): Result[Integer, String]
+    for o in outputs do
+        if o.path = "-" then
+            _ := try writeStandardOutput(o.data)
+        else if always or not isFile(o.path) or readWhole(o.path) <> Ok(o.data) then
+            if create(o.path) is Ok(f) then
+                _ := try writeBytes(f, o.data)
+            else
+                return Err("cannot open: {o.path}")
+    return Ok(0)

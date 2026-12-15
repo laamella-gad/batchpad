@@ -1,0 +1,9 @@
+{ zlib goes into the executable, so that it needs no library but the C one. }
+linkStatic(["z"])
+program Batchpad
+
+{ batchpad in Turbo Pasthon: the program. The command line is in `Cli`. }
+
+uses Cli, Env
+
+halt(runCommand(args()))
