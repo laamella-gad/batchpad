@@ -53,7 +53,7 @@ nim c -r -p:src tests/tctm.nim   # run a single test file (also tests/tspd.nim, 
 
 ## Releases
 
-`.github/workflows/release.yml` builds and tests on Linux, Windows and macOS, and publishes `batchpad-linux.tar.gz`, `batchpad-windows.zip` and `batchpad-macos.tar.gz` to a GitHub release when a `v*` tag is pushed. The README download links use these names.
+`.github/workflows/release.yml` builds and tests on Linux and Windows, and publishes `batchpad-linux.tar.gz` and `batchpad-windows.zip` to a GitHub release when a `v*` tag is pushed. The README download links use these names. There is no macOS build (dropped 2026-12-16).
 
 ## Layout
 

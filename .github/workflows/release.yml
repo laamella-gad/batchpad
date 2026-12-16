@@ -1,4 +1,4 @@
-# Builds batchpad for Linux, Windows and macOS (Apple silicon) and attaches the
+# Builds batchpad for Linux and Windows and attaches the
 # archives to a GitHub release when a tag like v0.1.0 is pushed. The asset names
 # are the ones the README download links use.
 name: release
@@ -18,8 +18,6 @@ jobs:
             asset: batchpad-linux.tar.gz
           - os: windows-latest
             asset: batchpad-windows.zip
-          - os: macos-latest
-            asset: batchpad-macos.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -31,7 +29,7 @@ jobs:
         run: nimble test -y
       - name: Build
         run: nimble build -d:release -y
-      - name: Package (Linux, macOS)
+      - name: Package (Linux)
         if: runner.os != 'Windows'
         run: tar -czf "${{ matrix.asset }}" -C bin batchpad -C .. README.md
       - name: Package (Windows)

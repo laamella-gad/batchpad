@@ -29,10 +29,8 @@ Get the latest build from the [releases page](https://github.com/laamella-gad/ba
 
 - [Linux](https://github.com/laamella-gad/batchpad/releases/latest/download/batchpad-linux.tar.gz)
 - [Windows](https://github.com/laamella-gad/batchpad/releases/latest/download/batchpad-windows.zip)
-- [macOS](https://github.com/laamella-gad/batchpad/releases/latest/download/batchpad-macos.tar.gz)
 
-The macOS build is for Apple silicon. Or build it yourself with `nimble build`
-(Nim 2.2.8 or later); the binary lands in `bin/`.
+Or build it yourself with `nimble build` (Nim 2.2.8 or later); the binary lands in `bin/`.
 
 ## Commands
 

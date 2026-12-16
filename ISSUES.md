@@ -30,7 +30,7 @@ Move an issue between sections to change its status. Never reuse a number; next 
 ## In progress
 
 - #91 [task, normal] Rewrite batchpad in Turbo Pasthon
-  - `pasthon/` has all commands and formats, next to the Nim version; `pasthon/tests/compare.py` runs both on the same files. Left: Windows and macOS builds, which Pasthon doesn't do yet (Windows is #34 in its `docs/issues.md`). Until then the Nim version is the one released; after that the Nim code can go.
+  - `pasthon/` has all commands and formats, next to the Nim version; `pasthon/tests/compare.py` runs both on the same files. Left: the Windows build. Pasthon builds Windows programs since 2026-12-16 (its #34), but its `Zlib` has no Windows DLL yet (its #202) and it can't link one into the `.exe` (its #200). Until then the Nim version is the one released; after that the Nim code can go. macOS is no longer a target (dropped 2026-12-16): no release builds it.
   - Found in the Nim version, not fixed there: `readCellAttributes` in `ctm.nim` checks char numbers against the list it is adding copies to, so a damaged project coloured per tile cell can crash it or get a wrong count in the message; `asm` and `c` can't write one half of a split map of a named layer (`--parts map:ground-lo` looks for a layer `ground-lo`).
 
 ## Closed
