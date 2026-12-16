@@ -399,14 +399,16 @@ MEMORY = 300 * 1024 * 1024
 WORKERS = 4
 
 
-# By the shell: a `preexec_fn` makes Python fork itself for every run, which is slow.
-LIMITED = ["/bin/sh", "-c", f'ulimit -v {MEMORY // 1024}; exec "$0" "$@"']
+def limited(memory):
+    """The command that runs a program with at most `memory` bytes, or without a limit for 0.
+    By the shell: a `preexec_fn` makes Python fork itself for every run, which is slow."""
+    return ["/bin/sh", "-c", f'ulimit -v {memory // 1024}; exec "$0" "$@"'] if memory else []
 
 
-def run(program, args):
+def run(program, args, memory=MEMORY):
     """Runs in a folder of its own, and gives what was written there too."""
     with tempfile.TemporaryDirectory() as cwd:
-        r = subprocess.run([*LIMITED, program, *args], capture_output=True, timeout=120, cwd=cwd)
+        r = subprocess.run([*limited(memory), program, *args], capture_output=True, timeout=120, cwd=cwd)
         files = {p.name: p.read_bytes() for p in sorted(pathlib.Path(cwd).iterdir())}
     return r.returncode, r.stdout, r.stderr, files
 
@@ -492,6 +494,8 @@ def main():
     ap.add_argument("--pst", default=str(ROOT / "bin/batchpad-pst"))
     ap.add_argument("--only", default="", help="only command lines that hold this text")
     ap.add_argument("--mutations", type=int, default=12, help="changed copies per file")
+    ap.add_argument("--pst-memory", type=int, default=MEMORY // 2**20,
+                    help="MB the port may use, 0 for no limit (Wine, for a Windows build, needs more)")
     ap.add_argument("files", nargs="*", type=pathlib.Path)
     o = ap.parse_args()
     rnd = random.Random(1)
@@ -524,7 +528,7 @@ def main():
         counts = collections.Counter()
         different = []
         with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-            for args, nim, pst in pool.map(lambda a: (a, run(o.nim, a), run(o.pst, a)), todo):
+            for args, nim, pst in pool.map(lambda a: (a, run(o.nim, a), run(o.pst, a, o.pst_memory * 2**20)), todo):
                 counts[f"exit {nim[0]}"] += 1
                 if nim != pst:
                     why = accepted(args, nim, pst)

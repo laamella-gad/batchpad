@@ -12,7 +12,7 @@ Early. `src/batchpad.nim` runs the command line in `src/batchpad/cli.nim` (argpa
 
 ## Pasthon port
 
-`pasthon/` holds the whole of batchpad in Turbo Pasthon (`pasthon/Batchpad.pst`; #91), with a unit per Nim module, except: `asmout.nim` is `Listing.pst` (the blocks, shared with C) and `AsmOut.pst`, `tiled.nim` is `Tiled.pst` and `TiledWrite.pst`, `image.nim`'s palette is in `Palettes.pst`, and `cli.nim` is spread over `CommandLine.pst` (options), `Cli.pst` (commands), `Projects.pst` (formats), `Settings.pst`, `Info.pst` and `InOut.pst`. There is no port of `inflate.nim`: zlib is linked statically. The Nim version stays the one that is released as long as Pasthon only builds for Linux, so a change to one goes into the other.
+`pasthon/` holds the whole of batchpad in Turbo Pasthon (`pasthon/Batchpad.pst`; #91), with a unit per Nim module, except: `asmout.nim` is `Listing.pst` (the blocks, shared with C) and `AsmOut.pst`, `tiled.nim` is `Tiled.pst` and `TiledWrite.pst`, `image.nim`'s palette is in `Palettes.pst`, and `cli.nim` is spread over `CommandLine.pst` (options), `Cli.pst` (commands), `Projects.pst` (formats), `Settings.pst`, `Info.pst` and `InOut.pst`. There is no port of `inflate.nim`: Pasthon's `Zlib` (written in Pasthon) does it, so the binary needs only libc. The Nim version stays the one that is released as long as Pasthon only builds for Linux, so a change to one goes into the other.
 
 ```sh
 PST=~/dev/turbo_pasthon/build/pst
@@ -21,6 +21,8 @@ $PST test pasthon/tests                # unit tests
 $PST fmt pasthon                       # format
 nimble build && pasthon/tests/compare.py   # every command on every test file, in both versions
 pasthon/tests/compare.py --mutations 4 --only asm tests/files/ctm9/*.ctm   # a part of that
+$PST release pasthon/Batchpad.pst --target windows -o batchpad.exe
+wineserver -p; pasthon/tests/compare.py --pst-memory 0 --pst WRAPPER   # the .exe, WRAPPER runs `wine batchpad.exe "$@"`
 pasthon/tests/assemble.py      # asm output through 64tass, ACME, ca65, KickAssembler (KICKASS_JAR); C through oscar64
 ```
 
