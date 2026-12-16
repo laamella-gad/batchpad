@@ -34,7 +34,7 @@ export function splitMapPart(part: String): MapPart
 
 { Whether `a` and `b` are the same external tileset, listed twice. }
 function isSameSource(a, b: Tileset): Boolean
-    return a.source <> "" and b.source <> "" and normalized(a.source) = normalized(b.source)
+    return a.source <> "" and b.source <> "" and normalized(path(a.source)) = normalized(path(b.source))
 
 { The tile numbers of `gids`, counted from 0 in tileset `index`. }
 function tileNumbers(

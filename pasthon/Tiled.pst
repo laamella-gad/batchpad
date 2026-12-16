@@ -665,13 +665,17 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
 
 { --------------------------------------------------------------- the files it names }
 
+{ The folder that holds the file at `path`: `.` for a bare name. }
+export function folderOf(path: String): String
+    return toString(parent(Paths.path(path)))
+
 { The file `name` that a file in `folder` names. }
 function inFolder(folder: String, name: String): String
-    return normalized(joinPath(folder, rest: name))
+    return toString(normalized(resolved(path(folder), rest: name)))
 
 { The text of the file at `path`, a `what` that the map calls `name`. }
 function readNamed(path: String, name: String, what: String): Result[String, String]
-    if not isFile(path) then
+    if not isFile(Paths.path(path)) then
         return Err("can't find the {what} {name} (looked for {path})")
     return Ok(fromBytes(try readWhole(path)))
 
@@ -740,7 +744,7 @@ function mapGid(
     if gid = 0 or t.tileset.source = "" then
         return Ok(gid)
     let what := "object template {name}"
-    let templateFolder := dirName(inFolder(folder, name: name))
+    let templateFolder := folderOf(inFolder(folder, name: name))
     let wanted := absolute(inFolder(templateFolder, name: t.tileset.source))
     let local := (gid and IdMask) - t.tileset.firstGid
     if local < 0 then
@@ -754,7 +758,7 @@ function mapGid(
     return Err("{what} uses tileset {t.tileset.source} that isn't listed in the map")
 
 function absolute(path: String): String
-    return normalized(joinPath(currentDir(), rest: path))
+    return toString(normalized(resolved(currentDir(), rest: Paths.path(path))))
 
 { `o` with what its template `t` has and the object doesn't set itself: name, class, size,
   properties and the tile. The object keeps its `template`. }

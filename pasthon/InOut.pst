@@ -2,7 +2,7 @@ unit InOut
 
 { Reading and writing whole files, `-` being standard input or output. }
 
-uses C, Files, LibC
+uses C, Files, LibC, Paths
 
 type
     { A file to write. }
@@ -11,7 +11,7 @@ type
         export data: List[Byte]
 
 export function readWhole(path: String): Result[List[Byte], String]
-    if open(if path = "-" then "/dev/stdin" else path) is Ok(f) then
+    if open(Paths.path(if path = "-" then "/dev/stdin" else path)) is Ok(f) then
         if readAllBytes(f) is Ok(data) then
             return Ok(data)
     return Err("cannot open: {path}")
@@ -38,8 +38,8 @@ export function writeOutputs(outputs: List[Output], always: Boolean): Result[Int
     for o in outputs do
         if o.path = "-" then
             _ := try writeStandardOutput(o.data)
-        else if always or not isFile(o.path) or readWhole(o.path) <> Ok(o.data) then
-            if create(o.path) is Ok(f) then
+        else if always or not isFile(path(o.path)) or readWhole(o.path) <> Ok(o.data) then
+            if create(path(o.path)) is Ok(f) then
                 _ := try writeBytes(f, o.data)
             else
                 return Err("cannot open: {o.path}")

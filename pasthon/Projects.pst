@@ -119,7 +119,7 @@ function readProject(
             if path = "-" then
                 return Err("a .spr needs a file name, to find its .inf")
             let infPath := "{path}.inf"
-            let inf := if isFile(infPath) then try readWhole(infPath) else []
+            let inf := if isFile(Paths.path(infPath)) then try readWhole(infPath) else []
             return Ok(try parseSpr(data, inf: inf))
         "ctt":
             return Ok(try parseCtt(data))
@@ -140,9 +140,9 @@ function readProject(
         "seuck-i-sprites":
             return Ok(try parseSeuckISprites(data))
         "tmx":
-            return Ok(try withNamedFiles(try parseTmx(fromBytes(data)), dirName(path)))
+            return Ok(try withNamedFiles(try parseTmx(fromBytes(data)), folderOf(path)))
         "tiled-json":
-            return Ok(try withNamedFiles(try parseTiledJson(fromBytes(data)), dirName(path)))
+            return Ok(try withNamedFiles(try parseTiledJson(fromBytes(data)), folderOf(path)))
         else:
             return Err("unknown input format: {kind}")
 
@@ -170,7 +170,7 @@ export function loadProject(
 
 { The format that the extension of `path` stands for. }
 export function formatOf(path: String): Option[String]
-    return get(OutputFormats, lowerCase(extension(path)))
+    return get(OutputFormats, lowerCase(extension(Paths.path(path))))
 
 { The number after `prefix` in an output format such as `ctm9`. }
 export function formatVersion(format: String, prefix: String): Option[Integer]
@@ -273,13 +273,13 @@ function tiledFiles(
     if path = "-" then
         let reason := "to write its tileset image next to it"
         return Err("a Tiled map made from a CharPad project needs a file name, {reason}")
-    let imagePath := withExtension(path, ext: ".png")
+    let imagePath := withExtension(Paths.path(path), ext: ".png")
     let sheet := try tileSheet(p)
-    let m := try fromProject(p, baseName(imagePath), sheet, var leftOut)
+    let m := try fromProject(p, name(imagePath), sheet, var leftOut)
     let palette := if p.ted then tedPalette() else Vice
     return Ok([
         Output(path: path, data: tiledText(m, format)),
-        Output(path: imagePath, data: toPng(sheet.image, palette)),
+        Output(path: toString(imagePath), data: toPng(sheet.image, palette)),
     ])
 
 function tiledText(m: TiledMap, format: String): List[Byte]

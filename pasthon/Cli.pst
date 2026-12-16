@@ -100,7 +100,7 @@ function binOptions(p: Parsed): Result[BinOptions, Failure]
 { The name of the input in the files made from it. }
 function sourceName(p: Parsed): String
     let path := given(p, "input")
-    return if path = "-" then "stdin" else baseName(path)
+    return if path = "-" then "stdin" else name(Paths.path(path))
 
 { --------------------------------------------------------------------- commands }
 
@@ -250,7 +250,7 @@ function addPart(
 
 { The CharPad or SpritePad format to write, from `--to` or the name of the output. }
 function projectFormat(p: Parsed, output: String): Result[String, Failure]
-    let ending := lowerCase(extension(output))
+    let ending := lowerCase(extension(path(output)))
     let format := given(p, "to")
     if format = "" then
         case ending of
@@ -316,8 +316,8 @@ function runC(p: Parsed): Result[List[Output], Failure]
     let project := try load(p)
     _ := try about(input, checkPrefix(o.prefix))
     let source := try about(input, listingOf(project, o))
-    let headerName := if header = "" then "" else baseName(header)
-    let made := try about(input, toC(source, headerName, sourceName: baseName(output), o: o))
+    let headerName := if header = "" then "" else name(path(header))
+    let made := try about(input, toC(source, headerName, sourceName: name(path(output)), o: o))
     if header = "" then
         return Ok([Output(path: output, data: made.source)])
     if header = output then
