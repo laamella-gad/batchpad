@@ -3,9 +3,8 @@ unit Cli
 { Runs the command line, as designed in docs/cli.md. }
 
 uses (
-    Args, AsmOut, COut, CommandLine, Ctm, Ctt, FromPicture, Image, Info, InOut, IO, Listing,
-    Palettes, Paths, Preview, Projects, RawBin, RawImport, Settings, Seuck, Spd, Stats, Strings,
-    Tiled, TiledBin
+    Args, AsmOut, COut, CommandLine, Ctm, Ctt, FromPicture, Image, Info, InOut, IO, Listing, Palettes, Paths, Preview,
+    Projects, RawBin, RawImport, Settings, Seuck, Spd, Stats, Strings, Tiled, TiledBin
 )
 
 const
@@ -62,7 +61,9 @@ function choice(p: Parsed, name: String, names: List[String]): Integer
 function parseAddress(s: String): Result[Integer, Failure]
     let size := byteLength(s)
     let address := (
-        if startsWith(s, prefix: "$") then parseInteger(slice(s, 1, size), base: 16) else if startsWith(lowerCase(s), prefix: "0x") then parseInteger(slice(s, 2, size), base: 16) else parseInteger(s)
+        if startsWith(s, prefix: "$") then parseInteger(slice(s, 1, size), base: 16)
+        else if startsWith(lowerCase(s), prefix: "0x") then parseInteger(slice(s, 2, size), base: 16)
+        else parseInteger(s)
     )
     let n := address.getOr(-1)
     if n < 0 or n > $FFFF then
@@ -215,8 +216,8 @@ function addPart(
     if part = "tile-names" or part = "tile-events" then
         return badUsage("{part} is only written by asm and c")
     let isKnown := (
-        if project is TiledMap(_) then splitMapPart(part).base in TiledParts else part in CtmParts
-        or part in SpdParts
+        if project is TiledMap(_) then splitMapPart(part).base in TiledParts
+        else part in CtmParts or part in SpdParts
     )
     if not isKnown then
         return badUsage("unknown part: {part}")

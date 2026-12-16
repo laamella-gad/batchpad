@@ -16,7 +16,7 @@ Early. `src/batchpad.nim` runs the command line in `src/batchpad/cli.nim` (argpa
 
 ```sh
 PST=~/dev/turbo_pasthon/build/pst
-$PST build pasthon/Batchpad.pst -o bin/batchpad-pst
+$PST release pasthon/Batchpad.pst -o bin/batchpad-pst   # pst build makes a debug build
 $PST test pasthon/tests                # unit tests
 $PST fmt pasthon                       # format
 nimble build && pasthon/tests/compare.py   # every command on every test file, in both versions

@@ -3,8 +3,8 @@ unit Projects
 { Reading a project of any format, and converting it to another. }
 
 uses (
-    Ctm, Ctt, Files, Image, InOut, Palettes, Paths, Petmate, Preview, Settings, Seuck, Spd, Spm,
-    Strings, Tiled, TiledBin, TiledWrite, Tmd
+    Ctm, Ctt, Files, Image, InOut, Palettes, Paths, Petmate, Preview, Settings, Seuck, Spd, Spm, Strings, Tiled,
+    TiledBin, TiledWrite, Tmd
 )
 
 type

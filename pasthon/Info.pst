@@ -134,10 +134,7 @@ export function prettyJson(j: JValue, indent: String := ""): String
         JObject(members):
             if length(members) = 0 then
                 return "\{}"
-            let lines := (
-                for m in members
-                do "{deeper}{quote(m.key)}: {prettyJson(m.value, deeper)}"
-            )
+            let lines := (for m in members do "{deeper}{quote(m.key)}: {prettyJson(m.value, deeper)}")
             return "\{\n{join(lines, separator: ",\n")}\n{indent}}"
         else:
             return toString(j)

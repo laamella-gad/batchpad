@@ -1,7 +1,7 @@
 unit SourceTest
 
 { Tests of `Listing`, `AsmOut` and `COut`: the source files of CharPad and SpritePad
-  projects. Run them from the repository's root: `pst test pasthon/tests`. }
+  projects. `pst test pasthon/tests` runs them in this folder. }
 
 uses (
     AsmOut from "..", Binio from "..", COut from "..", Ctm from "..", InOut from "..",
@@ -9,10 +9,10 @@ uses (
 )
 
 function charPad(): Project
-    return parseCtm(readWhole("tests/files/ctm9/mctext_pertile.ctm").get()).get()
+    return parseCtm(readWhole("../../tests/files/ctm9/mctext_pertile.ctm").get()).get()
 
 function spritePad(): SpriteProject
-    return parseSpd(readWhole("tests/files/spd5/tiles_anims.spd").get()).get()
+    return parseSpd(readWhole("../../tests/files/spd5/tiles_anims.spd").get()).get()
 
 function asmOf(l: SourceListing, d: Dialect, o: SourceOptions): String
     return fromBytes(toAsm(l, d, "", o).get())

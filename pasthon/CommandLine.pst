@@ -6,8 +6,8 @@ uses Args, AsmOut, RawBin
 
 const
     InputFormats = [
-        "ctm", "ctt", "spd", "spr", "spm", "tmd", "petmate", "tmx", "tiled-json", "seuck-a",
-        "seuck-b", "seuck-b-sideways", "seuck-i", "seuck-i-sprites",
+        "ctm", "ctt", "spd", "spr", "spm", "tmd", "petmate", "tmx", "tiled-json", "seuck-a", "seuck-b",
+        "seuck-b-sideways", "seuck-i", "seuck-i-sprites",
     ]
 
 function inputFormat(): OptionSpec

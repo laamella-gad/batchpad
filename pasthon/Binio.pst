@@ -49,11 +49,7 @@ export function readU8s(var r: FileReader, count: Integer): Result[List[Byte], S
 { The next `count` words. }
 export function readU16s(var r: FileReader, count: Integer): Result[List[UInt16], String]
     let start := try taken(var r, count * 2)
-    let words := (
-        for i := 0 to count - 1
-        do UInt16(r.data[start + i * 2])
-        or (UInt16(r.data[start + i * 2 + 1]) shl 8)
-    )
+    let words := (for i := 0 to count - 1 do UInt16(r.data[start + i * 2]) or (UInt16(r.data[start + i * 2 + 1]) shl 8))
     return Ok(words)
 
 { The bytes of a 0-terminated string. They are in no known encoding, so not a `String`. }

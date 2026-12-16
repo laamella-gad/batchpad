@@ -1,7 +1,7 @@
 unit CtmTest
 
-{ Tests of `Ctm` on the files in tests/files, whose READMEs say what they hold. Run them
-  from the repository's root: `pst test pasthon/tests`. }
+{ Tests of `Ctm` on the files in tests/files, whose READMEs say what they hold. `pst test
+  pasthon/tests` runs them in this folder. }
 
 uses Binio from "..", Ctm from "..", Files, Settings from "..", Strings
 
@@ -21,7 +21,7 @@ const
     ]
 
 function fileBytes(name: String): List[Byte]
-    return readAllBytes(open("tests/files/{name}.ctm").get()).get()
+    return readAllBytes(open("../../tests/files/{name}.ctm").get()).get()
 
 function project(name: String): Project
     return parseCtm(fileBytes(name)).get()

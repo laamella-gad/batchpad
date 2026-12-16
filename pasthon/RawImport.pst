@@ -29,8 +29,8 @@ type
 
 const
     export CtmImportParts = [
-        "chars", "char-attribs", "char-attribs-l2", "tiles", "tiles-lo", "tiles-hi", "tile-attribs",
-        "tile-attribs-l2", "tile-tags", "map", "map-lo", "map-hi",
+        "chars", "char-attribs", "char-attribs-l2", "tiles", "tiles-lo", "tiles-hi", "tile-attribs", "tile-attribs-l2",
+        "tile-tags", "map", "map-lo", "map-hi",
     ]
 
     export SpdImportParts = [

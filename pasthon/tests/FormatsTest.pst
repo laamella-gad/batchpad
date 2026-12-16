@@ -1,7 +1,7 @@
 unit FormatsTest
 
 { Tests of the readers and writers of every format but CTM and Tiled, and of pictures, on
-  the files in tests/files. Run them from the repository's root: `pst test pasthon/tests`. }
+  the files in tests/files. `pst test pasthon/tests` runs them in this folder. }
 
 uses (
     Ctm from "..", Ctt from "..", FromPicture from "..", Image from "..", InOut from "..",
@@ -10,7 +10,7 @@ uses (
 )
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("tests/files/{name}").get()
+    return readWhole("../../tests/files/{name}").get()
 
 test "SPD: writing a file that was read gives the same bytes"
     let names := [

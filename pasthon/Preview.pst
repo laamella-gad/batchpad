@@ -67,11 +67,7 @@ procedure drawByte(
     let at := y * image.width + x
     let isDouble := length(pens) = 4
     for i := 0 to 7 do
-        let pen := (
-            if isDouble then (bits shr (6 - i div 2 * 2))
-            and 3 else (bits shr (7 - i))
-            and 1
-        )
+        let pen := (if isDouble then (bits shr (6 - i div 2 * 2)) and 3 else (bits shr (7 - i)) and 1)
         if pen <> 0 or not transparent then
             image.pixels[at + i] := pens[Integer(pen)]
 
@@ -207,7 +203,8 @@ procedure drawSprite(
             p.colours[1],
             own,
             p.colours[2],
-        ] else [p.colours[0], own]
+        ]
+        else [p.colours[0], own]
     )
     for i := 0 to 62 do
         let bx := x + (i mod 3) * 8

@@ -37,9 +37,9 @@ const
     export SpriteAttribNames = ["spritepad", "seuck", "blank"]
 
     export CtmParts = [
-        "chars", "char-attribs", "char-attribs-l2", "char-materials", "tiles", "tiles-lo",
-        "tiles-hi", "tile-attribs", "tile-attribs-l2", "tile-tags", "map", "map-lo", "map-hi",
-        "submaps", "submaps-lo", "submaps-hi", "colour-map", "triggers",
+        "chars", "char-attribs", "char-attribs-l2", "char-materials", "tiles", "tiles-lo", "tiles-hi", "tile-attribs",
+        "tile-attribs-l2", "tile-tags", "map", "map-lo", "map-hi", "submaps", "submaps-lo", "submaps-hi", "colour-map",
+        "triggers",
     ]
 
     export SpdParts = [
@@ -110,14 +110,7 @@ export function cellBytes(
 { `o.area`, or the whole map; an error when it isn't inside the map. }
 export function checkedArea(width, height: Integer, o: BinOptions): Result[Area, String]
     if o.area is Some(a) then
-        if (
-            a.width < 1
-            or a.height < 1
-            or a.x < 0
-            or a.y < 0
-            or a.x + a.width > width
-            or a.y + a.height > height
-        ) then
+        if (a.width < 1 or a.height < 1 or a.x < 0 or a.y < 0 or a.x + a.width > width or a.y + a.height > height) then
             let area := "{a.x},{a.y},{a.width},{a.height}"
             return Err("--area {area} is not inside the {width} x {height} map")
         return Ok(a)
@@ -125,11 +118,7 @@ export function checkedArea(width, height: Integer, o: BinOptions): Result[Area,
 
 { The cells of `a` in a map `width` wide. }
 export function areaCells(map: List[UInt16], width: Integer, a: Area): List[UInt16]
-    return (
-        for y := a.y to a.y + a.height - 1
-        for x := a.x to a.x + a.width - 1
-        do map[y * width + x]
-    )
+    return (for y := a.y to a.y + a.height - 1 for x := a.x to a.x + a.width - 1 do map[y * width + x])
 
 function mapCells(p: Project, map: List[UInt16], o: BinOptions): Result[List[UInt16], String]
     let a := try checkedArea(p.mapWidth, p.mapHeight, o)
@@ -292,12 +281,7 @@ export function binPart(
         "submaps", "submaps-lo", "submaps-hi":
             _ := try needsWholeMap(o)
             let s := try subMaps(p)
-            let all := (
-                for y := 0 to s.down - 1
-                for x := 0 to s.across - 1
-                for c in subMapCells(p, s, y, x: x)
-                do c
-            )
+            let all := (for y := 0 to s.down - 1 for x := 0 to s.across - 1 for c in subMapCells(p, s, y, x: x) do c)
             return cellBytes(all, "submaps", part: part, o: o)
         "colour-map":
             return colourMap(p, o)

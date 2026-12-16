@@ -88,13 +88,12 @@ const
     { Registers and mnemonics, illegal ones included, can't be labels in some of the
       assemblers. }
     Reserved = [
-        "a", "x", "y", "adc", "and", "asl", "bcc", "bcs", "beq", "bit", "bmi", "bne", "bpl", "brk",
-        "bvc", "bvs", "clc", "cld", "cli", "clv", "cmp", "cpx", "cpy", "dec", "dex", "dey", "eor",
-        "inc", "inx", "iny", "jmp", "jsr", "lda", "ldx", "ldy", "lsr", "nop", "ora", "pha", "php",
-        "pla", "plp", "rol", "ror", "rti", "rts", "sbc", "sec", "sed", "sei", "sta", "stx", "sty",
-        "tax", "tay", "tsx", "txa", "txs", "tya", "ahx", "alr", "anc", "ane", "arr", "asr", "axs",
-        "dcp", "dcm", "hlt", "isb", "isc", "ins", "jam", "kil", "lae", "las", "lax", "lxa", "rla",
-        "rra", "sax", "sbx", "sha", "shs", "shx", "shy", "slo", "sre", "tas", "xaa",
+        "a", "x", "y", "adc", "and", "asl", "bcc", "bcs", "beq", "bit", "bmi", "bne", "bpl", "brk", "bvc", "bvs", "clc",
+        "cld", "cli", "clv", "cmp", "cpx", "cpy", "dec", "dex", "dey", "eor", "inc", "inx", "iny", "jmp", "jsr", "lda",
+        "ldx", "ldy", "lsr", "nop", "ora", "pha", "php", "pla", "plp", "rol", "ror", "rti", "rts", "sbc", "sec", "sed",
+        "sei", "sta", "stx", "sty", "tax", "tay", "tsx", "txa", "txs", "tya", "ahx", "alr", "anc", "ane", "arr", "asr",
+        "axs", "dcp", "dcm", "hlt", "isb", "isc", "ins", "jam", "kil", "lae", "las", "lax", "lxa", "rla", "rra", "sax",
+        "sbx", "sha", "shs", "shx", "shy", "slo", "sre", "tas", "xaa",
     ]
 
 { What the block takes in memory. }
@@ -337,8 +336,8 @@ function partBlocks(p: Project, part: String, o: SourceOptions): Result[List[Blo
         "char-attribs":
             label := "charset_attrib_L1_data"
             let low := (
-                if p.colouring = ColouringMethod.PerChar
-                and not isHiresBitmap then "colour (colour matrix low)" else "unused"
+                if p.colouring = ColouringMethod.PerChar and not isHiresBitmap then "colour (colour matrix low)"
+                else "unused"
             )
             comments := [
                 "CharSet Attribute (L1) Data...",
