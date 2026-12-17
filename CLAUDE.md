@@ -21,12 +21,14 @@ $PST test pasthon/tests                # unit tests
 $PST fmt pasthon                       # format
 nimble build && pasthon/tests/compare.py   # every command on every test file, in both versions
 pasthon/tests/compare.py --mutations 4 --only asm tests/files/ctm9/*.ctm   # a part of that
+pasthon/tests/compare.py --expected    # only the port, against the output recorded in pasthon/tests/expected.txt.gz
+pasthon/tests/compare.py --mutations 4 --expected --record   # record it again, once a change in output is checked
 $PST release pasthon/Batchpad.pst --target windows -o batchpad.exe
 wineserver -p; pasthon/tests/compare.py --pst-memory 0 --pst WRAPPER   # the .exe, WRAPPER runs `wine batchpad.exe "$@"`
 pasthon/tests/assemble.py      # asm output through 64tass, ACME, ca65, KickAssembler (KICKASS_JAR); C through oscar64
 ```
 
-`compare.py` lists the differences it accepts, with the reasons, in `accepted`. Issues with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
+The recorded output was made when the port agreed with Nim on every run (2026-12-17); it is how the port is checked once the Nim version is gone. `compare.py` lists the differences it accepts, with the reasons, in `accepted`. Issues with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
 
 ## Priorities
 

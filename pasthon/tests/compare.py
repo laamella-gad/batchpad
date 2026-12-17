@@ -4,9 +4,12 @@ difference in output, written files, messages and exit code.
 
     pasthon/tests/compare.py [--only TEXT] [--mutations N] [FILE ...]
 
+With --expected it runs only the port, and compares a digest of each run with the one
+recorded in pasthon/tests/expected.txt.gz (by --record, when the port agreed with Nim).
+
 Without files it takes the projects in tests/files and some bigger generated ones. Each is
 also tried with bytes changed and cut short; the changes are the same on every run."""
-import argparse, collections, concurrent.futures, pathlib, random, re, shutil, subprocess, sys, tempfile
+import argparse, collections, gzip, hashlib, concurrent.futures, pathlib, random, re, shutil, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -476,6 +479,41 @@ def accepted(args, nim, pst):
     return None
 
 
+def digest(result, tmp):
+    """A short digest of a run, without the folders that change from run to run."""
+    h = hashlib.sha256()
+    code, out, err, files = result
+    for part in (str(code).encode(), out, err, *(x for k, v in files.items() for x in (k.encode(), v))):
+        part = part.replace(str(tmp).encode(), b"$TMP").replace(str(ROOT).encode(), b"$ROOT")
+        h.update(len(part).to_bytes(8, "little") + part)
+    return h.hexdigest()[:12]
+
+
+def check_recorded(o, todo, tmp):
+    """Runs the port only, and compares with (or with --record, writes) the recorded digests."""
+    path = pathlib.Path(o.expected)
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        digests = list(pool.map(lambda a: digest(run(o.pst, a, o.pst_memory * 2**20), tmp), todo))
+    if o.record:
+        text = f"mutations {o.mutations}\n" + "".join(d + "\n" for d in digests)
+        path.write_bytes(gzip.compress(text.encode(), mtime=0))
+        print(f"{len(todo)} runs recorded in {path}")
+        return 0
+    expected = gzip.decompress(path.read_bytes()).decode().split()[2:]
+    if len(expected) != len(todo):
+        print(f"{len(todo)} runs, but {len(expected)} recorded: the test files or the jobs changed, "
+              "record again (--record) once the output is checked")
+        return 1
+    different = [i for i, (d, e) in enumerate(zip(digests, expected)) if d != e]
+    for i in different[:15]:
+        code, out, err, files = run(o.pst, todo[i], o.pst_memory * 2**20)
+        sizes = ", ".join(f"{k} {len(v)}" for k, v in files.items())
+        print(" ".join(todo[i]))
+        print(f"  pst: exit {code}, {len(out)} bytes, files [{sizes}], {err.decode(errors='replace').strip()[:250]}")
+    print(f"{len(todo)} runs, {len(different)} different from the recorded output")
+    return 1 if different else 0
+
+
 def changed(rnd, data, n, keep):
     """Copy `n` of `data` with bytes changed or cut off, after the first `keep`."""
     d = bytearray(data)
@@ -496,8 +534,16 @@ def main():
     ap.add_argument("--mutations", type=int, default=12, help="changed copies per file")
     ap.add_argument("--pst-memory", type=int, default=MEMORY // 2**20,
                     help="MB the port may use, 0 for no limit (Wine, for a Windows build, needs more)")
+    ap.add_argument("--expected", nargs="?", const=str(ROOT / "pasthon/tests/expected.txt.gz"),
+                    help="compare the port with recorded digests instead of with Nim")
+    ap.add_argument("--record", action="store_true", help="with --expected: record the port's output")
     ap.add_argument("files", nargs="*", type=pathlib.Path)
     o = ap.parse_args()
+    # Each run starts in a folder of its own.
+    o.nim, o.pst = (str(pathlib.Path(x).resolve()) if "/" in x else x for x in (o.nim, o.pst))
+    if o.expected and not o.record:
+        # as many changed copies as when the output was recorded
+        o.mutations = int(gzip.decompress(pathlib.Path(o.expected).read_bytes()).split(maxsplit=2)[1])
     rnd = random.Random(1)
     with tempfile.TemporaryDirectory() as tmp:
         folder = pathlib.Path(tmp) / "generated"
@@ -525,6 +571,10 @@ def main():
                 p.write_bytes(changed(rnd, f.read_bytes(), n, 3))
                 todo += jobs(p, False)
         todo = [a for a in todo if o.only in " ".join(a)]
+        if o.expected:
+            if o.only or o.files:
+                sys.exit("--expected runs every file, without --only")
+            sys.exit(check_recorded(o, todo, tmp))
         counts = collections.Counter()
         different = []
         with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:

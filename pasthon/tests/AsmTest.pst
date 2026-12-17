@@ -1,0 +1,568 @@
+unit AsmTest
+
+{ Tests of `Listing` and `AsmOut` on small projects built here: the assembler source of
+  CharPad and SpritePad projects in every dialect, and what the assemblers make of it. Each
+  assembler is used when it is on the PATH (KickAssembler: when KICKASS_JAR names its jar
+  and java is on the PATH), and left out otherwise. `pst test pasthon/tests` runs them in
+  this folder. }
+
+uses (
+    AsmOut from "..", Ctm from "..", Env, Files, IO, Listing from "..", Paths, Processes, RawBin from "..",
+    Spd from "..", Strings
+)
+
+{ 3 chars, 3 tiles of 2 x 1 cells (two with cells past the chars, one named with quotes),
+  a map of 3 x 2 tiles. }
+function charProject(
+    mode: DisplayMode := DisplayMode.MulticolourText,
+    colouring: ColouringMethod := ColouringMethod.PerTile,
+): Project
+    var p := Project(
+        version: 9,
+        displayMode: mode,
+        colouring: colouring,
+        tileSystem: true,
+        tileWidth: 2,
+        tileHeight: 1,
+        mapWidth: 3,
+        mapHeight: 2,
+        map: [0, 1, 2, 2, 1, 0],
+    )
+    p.chipColours[0] := 6
+    p.chipColours[1] := 11
+    p.chipColours[2] := 12
+    p.colours[0] := 14
+    p.colours[1] := 3
+    p.colours[2] := 4
+    for i := 0 to 2 do
+        var c := CharDef(material: Byte(i + 1))
+        c.colours[0] := Byte(8 + i)
+        c.colours[1] := Byte(2 + i)
+        c.colours[2] := Byte(5 + i)
+        for j := 0 to 7 do
+            c.data[j] := Byte(16 * i + j)
+        add(var p.chars, c)
+    p.tiles := [
+        Tile(cells: [0, 1], tag: 7, name: bytes("floor")),
+        Tile(cells: [2, $123], tag: 8, name: bytes("say \"hi\"")),
+        Tile(cells: [$345, 2], tag: 9),
+    ]
+    let colours := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
+    for t := 0 to 2 do
+        for k := 0 to 2 do
+            p.tiles[t].colours[k] := Byte(colours[t][k])
+    return p
+
+{ 3 sprites, 2 tiles of 2 x 1 sprites, an animation of each. }
+function spriteProject(): SpriteProject
+    var p := SpriteProject(version: 5, tileSystem: true, tileWidth: 2, tileHeight: 1)
+    p.colours[0] := 11
+    p.colours[1] := 1
+    p.colours[2] := 0
+    for i := 0 to 2 do
+        var s := Sprite(attributes: Byte($80 + i))
+        for j := 0 to 62 do
+            s.data[j] := Byte(i)
+        add(var p.sprites, s)
+    p.tiles := [SpriteTile(cells: [0, 1], attributes: $10, tag: 4), SpriteTile(cells: [2, 0], tag: 5)]
+    p.spriteAnims := [Animation(first: 0, last: 2, timer: 6, attributes: $10)]
+    p.tileAnims := [Animation(first: 0, last: 1, timer: 3)]
+    return p
+
+{ The source of `p` as `pst asm` makes it: the segment checked, then the listing written. }
+function source(
+    p: Project,
+    o: SourceOptions,
+    dialect: Dialect := Dialect.Tass64,
+    segment: String := "",
+): Result[String, String]
+    _ := try checkSegment(dialect, segment)
+    let l := try listing(p, o)
+    return Ok(fromBytes(try toAsm(l, dialect, segment, o)))
+
+function source(p: SpriteProject, o: SourceOptions, dialect: Dialect := Dialect.Tass64): Result[String, String]
+    let l := try listing(p, o)
+    return Ok(fromBytes(try toAsm(l, dialect, "", o)))
+
+function text(
+    p: Project,
+    o: SourceOptions,
+    dialect: Dialect := Dialect.Tass64,
+    segment: String := "",
+): String
+    return source(p, o, dialect, segment).get()
+
+function text(p: SpriteProject, o: SourceOptions := SourceOptions()): String
+    return source(p, o).get()
+
+{ `line` is one of the lines of `text`. }
+function has(text, line: String): Boolean
+    return line in lines(text)
+
+function contains(text, piece: String): Boolean
+    return find(text, sub: piece).isSome()
+
+function count(text, piece: String): Integer
+    var n := 0
+    var start := 0
+    while true do
+        if find(text, sub: piece, start: start) is Some(i) then
+            inc(var n)
+            start := i + byteLength(piece)
+        else
+            return n
+    return n
+
+{ `name` is a label or a constant in `text`. }
+function defines(text, name: String): Boolean
+    for l in lines(text) do
+        let s := trim(l)
+        if s = name or s = "{name}:" or startsWith(s, prefix: "{name} = ") then
+            return true
+        if startsWith(s, prefix: ".const {name} = ") then
+            return true
+    return false
+
+{ Every address a `* =` or `.org` line uses is defined. }
+function everyOrgDefined(text: String): Boolean
+    for l in lines(text) do
+        for start in ["* = ", ".org "] do
+            if startsWith(l, prefix: start) then
+                if not defines(text, slice(l, byteLength(start), byteLength(l))) then
+                    return false
+    return true
+
+function at(part: String, address: Integer): PartAddress
+    return PartAddress(part: part, address: address)
+
+function area(x, y: Integer, width, height: Integer): BinOptions
+    return BinOptions(area: Some(Area(x: x, y: y, width: width, height: height)))
+
+function bits(f: CellFormat): BinOptions
+    return BinOptions(cells: f)
+
+{ ------------------------------------------------------------ CharPad assembler source }
+
+test "64tass, what Export All writes"
+    let s := text(charProject(), SourceOptions(bin: bits(CellFormat.Bits16)))
+    assert contains(s, "; Display mode : Text (Multi-colour).")
+    assert contains(s, "; Matrix colouring method : Per Tile.")
+    let constants := [
+        "colr_vic_bg0 = 6", "colr_vic_bg1 = 11", "colr_vic_bg2 = 12", "colr_cmxlo_proj = 14", "char_count = 3",
+        "tile_count = 3", "tile_wid = 2", "tile_hei = 1", "map_wid = 3", "map_hei = 2", "map_wid_chrs = 6",
+        "map_hei_chrs = 2", "map_wid_pxls = 48", "map_hei_pxls = 16", "size_charset_data = $18 ; (24 bytes)",
+        "size_chartileset_data_lo = $6 ; (6 bytes)", "size_chartileset_data_hi = $6 ; (6 bytes)",
+    ]
+    for c in constants do
+        assert has(s, c), c
+    let labels := [
+        "charset_data",
+        "charset_attrib_L1_data",
+        "chartileset_data_lo",
+        "chartileset_data_hi",
+        "chartileset_attrib_L1_data",
+        "chartileset_tag_data",
+        "map_data_lo",
+        "map_data_hi",
+    ]
+    for label in labels do
+        assert defines(s, label), label
+    assert not defines(s, "charset_attrib_L2_data")  { text mode }
+    assert not defines(s, "chartileset_names")  { not in Export All }
+    assert not contains(s, "* =")
+    assert not contains(s, "addr_")
+    assert has(s, ".byte $00,$01,$02,$03,$04,$05,$06,$07,$10,$11,$12,$13,$14,$15,$16,$17")
+    let total := "; 3 tiles, 2x1 (2) cells per tile, 16 bits per cell, split, total size is 12 ($c) bytes."
+    assert has(s, total)
+
+test "values that don't fit the cells are an error"
+    assert source(charProject(), SourceOptions()).isErr()
+
+test "12 bit cells"
+    let s := text(charProject(), SourceOptions(bin: bits(CellFormat.Bits12)))
+    assert defines(s, "chartileset_data_hi_packed")
+    assert defines(s, "size_chartileset_data_hi_packed")
+    let packed := "high nybbles packed, total size is 9 ($9) bytes."
+    assert has(s, "; 3 tiles, 2x1 (2) cells per tile, 12 bits per cell, split, {packed}")
+
+test "Export All in the bitmap modes"
+    let bitmap := charProject(DisplayMode.MulticolourBitmap, ColouringMethod.PerChar)
+    let parts := SourceOptions(parts: ["chars", "char-attribs", "char-attribs-l2", "map"])
+    let perChar := text(bitmap, parts)
+    assert defines(perChar, "charset_attrib_L2_data")
+    assert has(perChar, "colr_vmxlo_proj = 3")
+    assert has(perChar, "colr_vmxhi_proj = 4")
+    var p := charProject(DisplayMode.HiresBitmap, ColouringMethod.PerChar)
+    p.tiles[1].cells[1] := 0
+    p.tiles[2].cells[0] := 0
+    let s := text(p, SourceOptions())
+    assert defines(s, "charset_attrib_L2_data")
+    assert not defines(s, "chartileset_attrib_L1_data")
+    assert not defines(s, "colr_vic_bg0")
+    assert has(s, "; nb. Upper nybbles = material, lower nybbles = unused.")
+    p.colouring := ColouringMethod.PerTile
+    let t := text(p, SourceOptions())
+    assert defines(t, "chartileset_attrib_L1_data")
+    assert defines(t, "chartileset_attrib_L2_data")
+    assert not defines(t, "charset_attrib_L2_data")
+
+test "parts, names, prefix and org"
+    let o := SourceOptions(
+        parts: ["chars", "tile-names", "map"],
+        prefix: "lv_",
+        org: [at("chars", $2000), at("map", $C000)],
+        bin: bits(CellFormat.Bits16),
+    )
+    let s := text(charProject(), o)
+    assert has(s, "lv_addr_charset_data = $2000")
+    assert has(s, "lv_addr_map_data_lo = $c000")
+    assert has(s, "* = lv_addr_charset_data")
+    assert has(s, "* = lv_addr_map_data_lo")
+    assert everyOrgDefined(s)
+    assert not defines(s, "lv_addr_map_data_hi")
+    assert not defines(s, "charset_data")
+    assert defines(s, "lv_charset_data")
+    assert has(s, "; \"floor\"")
+    assert has(s, ".byte $66,$6c,$6f,$6f,$72,$00")
+    assert has(s, "; \"say \"hi\"\"")
+    assert has(s, ".byte $73,$61,$79,$20,$22,$68,$69,$22,$00")
+    assert has(s, ".byte $00")
+    assert not defines(s, "lv_charset_attrib_L1_data")
+
+test "org on the high half of a split part"
+    let o := SourceOptions(parts: ["map"], org: [at("map-hi", $5000)], bin: bits(CellFormat.Bits16))
+    let s := text(charProject(), o)
+    assert has(s, "addr_map_data_hi = $5000")
+    assert has(s, "* = addr_map_data_hi")
+    assert everyOrgDefined(s)
+
+test "the map area"
+    let s := text(charProject(), SourceOptions(parts: ["map"], bin: area(1, y: 0, width: 2, height: 2)))
+    assert has(s, "map_wid = 2")
+    assert has(s, ".byte $01,$02,$01,$00")
+
+test "sub-maps"
+    var p := charProject()
+    p.flexiGrid := FlexiGrid(width: 2, height: 1)
+    let s := text(p, SourceOptions(parts: ["map", "submaps"], org: [at("submaps", $4000)]))
+    assert has(s, "submap_wid = 2")
+    assert has(s, "submap_hei = 1")
+    assert has(s, "submap_count_x = 1")
+    assert has(s, "submap_count_y = 2")
+    assert has(s, "; SubMap (1,0)...")
+    assert has(s, "; 2x1 (2) cells, 8 bits per cell, total size is 2 ($2) bytes.")
+    assert has(s, "submap_y0_x0_data")
+    assert has(s, "submap_y1_x0_data")
+    assert has(s, ".byte $02,$01")
+    assert has(s, "size_submap_y1_x0_data = $2 ; (2 bytes)")
+    { Only the first sub-map gets the org. }
+    assert has(s, "* = addr_submap_y0_x0_data")
+    assert everyOrgDefined(s)
+    assert not defines(s, "addr_submap_y1_x0_data")
+    let w := text(p, SourceOptions(parts: ["submaps"], bin: bits(CellFormat.Bits12)))
+    assert has(w, "submap_y1_x0_data_hi_packed")
+    let packed := "split, high nybbles packed, total size is 3 ($3) bytes."
+    assert has(w, "; 2x1 (2) cells, 12 bits per cell, {packed}")
+    assert not defines(text(p, SourceOptions(parts: ["map"])), "submap_wid")
+    let small := SourceOptions(parts: ["submaps"], bin: area(0, y: 0, width: 1, height: 1))
+    assert source(p, small).isErr()
+
+test "colour map"
+    let o := SourceOptions(
+        parts: ["colour-map"],
+        bin: bits(CellFormat.Bits16),
+        org: [at("colour-map", $D800)],
+    )
+    let s := text(charProject(), o)
+    assert has(s, "; ColourMap Data...")
+    assert has(s, "; 6x2 (12) cells, 8 bits per cell, total size is 12 ($c) bytes.")
+    assert has(s, "colourmap_data")
+    assert has(s, ".byte $09,$09,$0a,$00,$00,$0b,$00,$0b,$0a,$00,$09,$09")
+    assert has(s, "addr_colourmap_data = $d800")
+    assert everyOrgDefined(s)
+    { An area is in map cells: tiles 1 and 2 of the first row are chars 2 to 5. }
+    let a := text(charProject(), SourceOptions(parts: ["colour-map"], bin: area(1, y: 0, width: 2, height: 1)))
+    assert has(a, "; 4x1 (4) cells, 8 bits per cell, total size is 4 ($4) bytes.")
+    assert has(a, ".byte $0a,$00,$00,$0b")
+
+test "tile events"
+    var p := charProject()
+    add(var p.tiles, Tile(cells: [0, 0], name: bytes("floor")))
+    add(var p.tiles, Tile(cells: [0, 0], name: bytes("Lava")))
+    add(var p.tiles, Tile(cells: [0, 0], name: bytes("chtl")))
+    p.tiles[1].name := bytes("null")  { the same label as a tile without a name }
+    let s := text(p, SourceOptions(parts: ["tile-events"], org: [at("tile-events", $2000)]))
+    assert has(s, "; 6 pointers (one per tile), 16 bits per pointer, total size is 12 ($c) bytes.")
+    assert has(s, "addr_chartileset_eventjumptable = $2000")
+    assert has(s, "* = addr_chartileset_eventjumptable")
+    assert has(s, ".word chtl_floor_event, chtl_null_event, chtl_null_event, chtl_floor_event")
+    assert has(s, ".word chtl_Lava_event, chtl_chtl_event")
+    assert has(s, "; CharTileSet Events (4)...")
+    assert has(s, "size_chartileset_events = $4 ; (4 bytes)")
+    assert has(s, "; event: chartile \"Lava\".")
+    assert has(s, "chtl_Lava_event")
+    assert count(s, "rts\n") = 4
+    assert everyOrgDefined(s)
+    let altOptions := SourceOptions(parts: ["tile-events"], altEventLabels: true, prefix: "lv_")
+    let alt := text(p, altOptions, Dialect.KickAssembler)
+    assert has(alt, ".word lv_floor, lv_null, lv_null_event, lv_floor")
+    assert has(alt, "lv_null_event:")
+    assert has(alt, "lv_Lava:")
+    let bare := text(p, SourceOptions(parts: ["tile-events"], eventStubs: false), Dialect.Acme)
+    assert has(bare, "!word chtl_Lava_event, chtl_chtl_event")
+    assert not defines(bare, "chartileset_events")
+    assert not defines(bare, "chtl_null_event")
+
+test "tile names that can't be event labels"
+    let events := SourceOptions(parts: ["tile-events"])
+    let altEvents := SourceOptions(parts: ["tile-events"], altEventLabels: true)
+    for name in ["say \"hi\"", "a-b", "ünï"] do
+        var p := charProject()
+        p.tiles[0].name := bytes(name)
+        assert source(p, events).isErr(), name
+    for name in ["x", "LDA", "rts", "_up", "3d", "lax"] do
+        var p := charProject()
+        p.tiles := [Tile(cells: [0, 0], name: bytes(name))]
+        assert defines(text(p, events), "chtl_{name}_event"), name
+        assert source(p, altEvents).isErr(), name
+    var p := charProject()
+    p.tiles := [Tile(cells: [0, 0], name: bytes("x"))]
+    let prefixed := SourceOptions(parts: ["tile-events"], altEventLabels: true, prefix: "lv_")
+    assert defines(text(p, prefixed), "lv_x")
+    { Names that only differ in case are the same label in 64tass; names can't take the
+      labels of other parts. }
+    p.tiles := [Tile(cells: [0, 0], name: bytes("door")), Tile(cells: [0, 0], name: bytes("Door"))]
+    assert source(p, events).isErr()
+    p.tiles := [Tile(cells: [0, 0], name: bytes("map_data"))]
+    assert source(p, SourceOptions(parts: ["map", "tile-events"], altEventLabels: true)).isErr()
+    p.tileSystem := false
+    assert source(p, events).isErr()
+
+test "mistakes"
+    let p := charProject()
+    assert source(p, SourceOptions(parts: ["sprites"])).isErr()
+    assert source(p, SourceOptions(parts: ["chars", "chars"])).isErr()
+    assert source(p, SourceOptions(parts: ["chars"], org: [at("map", $1000)])).isErr()
+    assert source(p, SourceOptions(parts: ["chars"]), Dialect.Tass64, segment: "DATA").isErr()
+    assert source(p, SourceOptions(parts: ["submaps"])).isErr()  { no flexi-grid size }
+    var n := p
+    n.tileSystem := false
+    n.tiles := []
+    assert source(n, SourceOptions(parts: ["tile-names"])).isErr()
+    assert source(n, SourceOptions(parts: ["tiles"])).isErr()
+    assert not defines(text(n, SourceOptions()), "tile_count")
+
+{ --------------------------------------------------------------------------- dialects }
+
+function dialectOptions(): SourceOptions
+    return SourceOptions(parts: ["chars", "tile-names"], org: [at("chars", $2000)])
+
+test "ACME"
+    let s := text(charProject(), dialectOptions(), Dialect.Acme)
+    assert has(s, "charset_data")
+    assert has(s, "!byte $00,$01,$02,$03,$04,$05,$06,$07,$10,$11,$12,$13,$14,$15,$16,$17")
+    assert has(s, "!byte $66,$6c,$6f,$6f,$72,$00")
+    assert has(s, "* = addr_charset_data")
+
+test "KickAssembler"
+    let s := text(charProject(), dialectOptions(), Dialect.KickAssembler, segment: "Data")
+    assert has(s, ".const char_count = 3")
+    assert has(s, ".const size_charset_data = $18 // (24 bytes)")
+    assert has(s, "charset_data:")
+    assert has(s, "// CharSet Data...")
+    assert has(s, ".segment Data")
+    assert has(s, "* = addr_charset_data")
+    assert everyOrgDefined(s)
+    assert not contains(s, ";")
+    assert has(s, "// \"floor\"")
+    assert has(s, ".byte $66,$6c,$6f,$6f,$72,$00")
+
+test "ca65"
+    let s := text(charProject(), dialectOptions(), Dialect.Ca65, segment: "DATA")
+    assert has(s, "charset_data:")
+    assert has(s, ".segment \"DATA\"")
+    assert has(s, ".org addr_charset_data")
+    assert everyOrgDefined(s)
+    assert has(s, ".byte $66,$6c,$6f,$6f,$72,$00")
+
+test "CRLF"
+    var o := dialectOptions()
+    o.crlf := true
+    let s := text(charProject(), o)
+    assert count(s, "\r\n") = count(s, "\n")
+
+{ ----------------------------------------------------------- SpritePad assembler source }
+
+test "sprites: what Export All writes"
+    let s := text(spriteProject())
+    let constants := [
+        "colr_vic_bg0 = 11", "colr_vic_sprite_mc1 = 1", "colr_vic_sprite_mc2 = 0", "sprite_count = 3",
+        "spriteanim_count = 1", "spritetile_count = 2", "spritetile_wid = 2", "spritetile_hei = 1",
+        "spritetileanim_count = 1", "size_spriteset_data = $c0 ; (192 bytes)",
+        "size_spriteanimset_data = $4 ; (4 bytes)",
+    ]
+    for c in constants do
+        assert has(s, c), c
+    let labels := [
+        "spriteset_data", "sprite_image_0", "sprite_image_2", "spriteset_attrib_data", "spritetileset_data",
+        "spritetileset_attrib_data", "spritetileset_tag_data", "spriteanimset_data", "sprite_anims_from",
+        "sprite_anims_to", "sprite_anims_timereload", "sprite_anims_attrib", "spritetileanimset_data",
+        "spritetile_anims_from", "spritetile_anims_attrib",
+    ]
+    for label in labels do
+        assert defines(s, label), label
+    assert has(s, ".byte $01,$01,$01,$01,$01,$01,$01,$01,$01,$01,$01,$01,$01,$01,$01,$81")
+    assert has(s, "; 1 animation, 4 bytes per animation, total size is 4 ($4) bytes.")
+    assert has(s, ".byte $10,$00")  { tile attributes: overlay bit only }
+
+test "sprite attribute styles and word frames"
+    let bin := BinOptions(spriteAttribs: SpriteAttribStyle.Blank, cells: CellFormat.Word)
+    let s := text(spriteProject(), SourceOptions(parts: ["sprites", "sprite-anims"], bin: bin))
+    assert has(s, ".byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00")
+    assert has(s, "; 1 animation, 6 bytes per animation, total size is 6 ($6) bytes.")
+    assert has(s, ".byte $02,$00")
+
+test "sprites without tiles or animations"
+    var p := spriteProject()
+    p.tileSystem := false
+    p.tiles := []
+    p.tileAnims := []
+    p.spriteAnims := []
+    let s := text(p)
+    assert not defines(s, "spritetile_count")
+    assert not defines(s, "spriteanim_count")
+    assert not defines(s, "spriteanimset_data")
+    assert source(p, SourceOptions(parts: ["tile-anims"])).isErr()
+
+{ -------------------------------------------------------------------------- assembling }
+
+{ The program `name` on the PATH. }
+function onPath(name: String): Option[Path]
+    for folder in split(env("PATH").getOr(""), separator: ":") do
+        if folder <> "" then
+            let file := resolved(path(folder), rest: name)
+            if isFile(file) then
+                return Some(file)
+    return None
+
+procedure writeFile(dir: Path, name: String, content: String)
+    var f := create(resolved(dir, rest: name)).get()
+    assert write(var f, bytes(content)).isOk()
+    _ := close(f)
+
+function readFile(file: Path): List[Byte]
+    return readAllBytes(open(file).get()).get()
+
+{ Runs `program` with `args` in `dir`: whether it worked. What it wrote is shown if not. }
+function runs(tool: Path, args: List[String], dir: Path): Boolean
+    let log := resolved(dir, rest: "log.txt")
+    let status := run(tool, args, output: Some(log), dir: Some(dir), timeout: 120000).get()
+    if status <> 0 then
+        writeln("{tool} {join(args, separator: " ")}: exit status {status}")
+        writeln(fromBytes(readFile(log)))
+    return status = 0
+
+function assemblerOptions(): SourceOptions
+    let parts := [
+        "chars",
+        "char-attribs",
+        "tiles",
+        "tile-attribs",
+        "tile-tags",
+        "tile-names",
+        "map",
+        "submaps",
+        "colour-map",
+    ]
+    return SourceOptions(prefix: "lv_", bin: bits(CellFormat.Bits12), parts: parts)
+
+{ Writes level.s, sprites.s and events.s for `dialect` to `dir`: both projects, after
+  `main`. }
+procedure writeSources(dir: Path, dialect: Dialect, main: String)
+    var level := charProject()
+    level.flexiGrid := FlexiGrid(width: 1, height: 2)
+    writeFile(dir, "level.s", content: text(level, assemblerOptions(), dialect))
+    let sprites := source(spriteProject(), SourceOptions(prefix: "sp_"), dialect).get()
+    writeFile(dir, "sprites.s", content: sprites)
+    var events := charProject()
+    events.tiles[1].name := bytes("say_hi")
+    let jump := text(events, SourceOptions(prefix: "ev_", parts: ["tile-events"]), dialect)
+    let altOptions := SourceOptions(prefix: "alt_", parts: ["tile-events"], altEventLabels: true)
+    let alt := text(events, altOptions, dialect)
+    writeFile(dir, "events.s", content: "{jump}{alt}")
+    writeFile(dir, "main.s", content: main)
+
+{ The bytes `dialect`'s assembler makes, or None when it isn't here. }
+function assembled(dialect: Dialect): Option[List[Byte]]
+    let dir := tempDir().get()
+    var made := false
+    case dialect of
+        Dialect.Tass64:
+            if onPath("64tass") is Some(tass) then
+                writeSources(
+                    dir,
+                    dialect,
+                    "* = $1000\n.include \"level.s\"\n.include \"sprites.s\"\n.include \"events.s\"\n",
+                )
+                assert runs(tass, ["-q", "-b", "-o", "out.bin", "main.s"], dir)
+                made := true
+        Dialect.Acme:
+            if onPath("acme") is Some(acme) then
+                writeSources(
+                    dir,
+                    dialect,
+                    "* = $1000\n!source \"level.s\"\n!source \"sprites.s\"\n!source \"events.s\"\n",
+                )
+                assert runs(acme, ["-f", "plain", "-o", "out.bin", "main.s"], dir)
+                made := true
+        Dialect.Ca65:
+            if onPath("ca65") is Some(ca65) and onPath("ld65") is Some(ld65) then
+                writeSources(dir, dialect, ".include \"level.s\"\n.include \"sprites.s\"\n.include \"events.s\"\n")
+                assert runs(ca65, ["-o", "main.o", "main.s"], dir)
+                assert runs(ld65, ["-t", "none", "-o", "out.bin", "main.o"], dir)
+                made := true
+        Dialect.KickAssembler:
+            let jar := env("KICKASS_JAR").getOr("")
+            if jar <> "" and onPath("java") is Some(java) then
+                writeSources(
+                    dir,
+                    dialect,
+                    "* = $1000\n#import \"level.s\"\n#import \"sprites.s\"\n#import \"events.s\"\n",
+                )
+                assert runs(java, ["-Xmx256m", "-jar", jar, "main.s", "-binfile", "-o", "out.bin"], dir)
+                made := true
+    var out: Option[List[Byte]] := None
+    if made then
+        out := Some(readFile(resolved(dir, rest: "out.bin")))
+    assert removeTree(dir).isOk()
+    return out
+
+test "64tass, ACME, KickAssembler and ca65 give the same bytes"
+    var made: List[List[Byte]] := []
+    for i := 0 to 3 do
+        if assembled(Dialect(i)) is Some(bytes) then
+            writeln("assembled with {DialectNames[i]}")
+            add(var made, bytes)
+        else
+            writeln("skipped {DialectNames[i]}: not here")
+    { chars, attributes, tiles, tile attributes, tags, names, map, sub-maps, colour map;
+      sprites, attributes, tiles, tile attributes, tags, two lots of animations; two lots
+      of tile events (jump table, rts stubs) }
+    let level := 24 + 3 + 9 + 3 + 3 + 16 + 9 + 9 + 12
+    let sprites := 192 + 3 + 4 + 2 + 2 + 4 + 4
+    for bytes in made do
+        assert length(bytes) = level + sprites + 2 * (6 + 3)
+        assert bytes = made[0]
+
+test "64tass with --org"
+    if onPath("64tass") is Some(tass) then
+        var o := assemblerOptions()
+        o.org := [at("chars", $2000), at("tiles", $3000), at("submaps", $4000)]
+        var level := charProject()
+        level.flexiGrid := FlexiGrid(width: 1, height: 2)
+        let dir := tempDir().get()
+        writeFile(dir, "main.s", content: "* = $1000\n{text(level, o)}")
+        assert runs(tass, ["-q", "-o", "out.prg", "main.s"], dir)
+        assert removeTree(dir).isOk()
+    else
+        writeln("skipped: no 64tass")
