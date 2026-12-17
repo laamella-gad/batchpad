@@ -1,0 +1,72 @@
+unit StatsTest
+
+{ Tests of `Stats`, the usage statistics, ported from tests/tstats.nim. `pst test
+  pasthon/tests` runs them in this folder. }
+
+uses Ctm from "..", Stats from "..", Strings
+
+{ Three tiles of 2 x 1 chars, four chars, a map of 3 x 1 tiles. }
+function project(): Project
+    return Project(
+        version: 9,
+        tileSystem: true,
+        tileWidth: 2,
+        tileHeight: 1,
+        mapWidth: 3,
+        mapHeight: 1,
+        map: [1, 0, 1],
+        chars: for i := 1 to 4 do CharDef(),
+        tiles: [
+            Tile(cells: [0, 1], name: bytes("floor")),
+            Tile(cells: [1, 1]),
+            Tile(cells: [2, 3]),
+        ],
+    )
+
+function textOf(p: Project, what: String, source: String := "", crlf: Boolean := false): String
+    return fromBytes(statsText(p, what, source: source, crlf: crlf).get())
+
+function linesOf(p: Project, what: String, source: String := ""): List[String]
+    return lines(textOf(p, what, source: source))
+
+test "chars"
+    let s := linesOf(project(), "chars", source: "level.ctm")
+    assert s[0] = "Char usage of level.ctm"
+    { 2 and 3 are only in tile 2, not in the map, but in a tile }
+    assert s[1] = "4 chars, 0 not used"
+    assert s[2] = "3 tiles of 2 x 1 chars"
+    assert s[3] = "map 3 x 1 tiles, 3 cells"
+    assert "char  in tiles  in map" in s
+    { Tile 1 (1,1) twice and tile 0 (0,1) once in the map: char 0 once, char 1 five times. }
+    assert "   0         1       1" in s
+    assert "   1         3       5" in s
+    assert "   2         1       0" in s
+
+test "tiles, names and what is missing"
+    var p := project()
+    p.map[2] := 7
+    p.tiles[0].cells[0] := 9
+    let s := linesOf(p, "tiles")
+    assert s[0] = "Tile usage"
+    assert "tile  in map  name" in s
+    assert "   0       1  floor" in s
+    assert "   1       1" in s
+    assert "   2       0" in s
+    assert "1 map cells use a tile the project doesn't have" in s
+    { Counted in the tiles and again where the map uses the tile. }
+    assert "2 cells use a char the project doesn't have" in linesOf(p, "chars")
+
+test "without tiles and mistakes"
+    var p := project()
+    p.tileSystem := false
+    p.tiles := []
+    p.map := [0, 3, 3]
+    let s := linesOf(p, "chars")
+    assert "char  in map" in s
+    assert "   3       2" in s
+    assert statsText(p, "tiles").isErr()
+    assert statsText(p, "sprites").isErr()
+
+test "CRLF"
+    assert find(textOf(project(), "tiles", crlf: true), sub: "\r\n").isSome()
+    assert find(textOf(project(), "tiles"), sub: "\r").isNone()

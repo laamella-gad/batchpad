@@ -1,0 +1,232 @@
+unit RawImportTest
+
+{ Tests of `RawImport`, projects built from raw binary parts, on projects built here and
+  their parts as `RawBin` makes them. `pst test pasthon/tests` runs them in this folder. }
+
+uses Ctm from "..", RawBin from "..", RawImport from "..", Spd from ".."
+
+{ 3 x 2 cells of 2 x 1 tiles; three chars, three tiles, two of them with cells that
+  aren't chars ($123 and $345). }
+function charProject(
+    mode: DisplayMode := DisplayMode.MulticolourText,
+    colouring: ColouringMethod := ColouringMethod.PerChar,
+): Project
+    var p := Project(
+        version: 9,
+        displayMode: mode,
+        colouring: colouring,
+        tileSystem: true,
+        tileWidth: 2,
+        tileHeight: 1,
+        mapWidth: 3,
+        mapHeight: 2,
+        map: [0, 1, 2, 2, 1, 0],
+    )
+    for i := 0 to 2 do
+        var c := CharDef(material: Byte(i + 1))
+        c.colours[0] := Byte(8 + i)
+        c.colours[1] := Byte(2 + i)
+        c.colours[2] := Byte(5 + i)
+        for j := 0 to 7 do
+            c.data[j] := Byte(16 * i + j)
+        add(var p.chars, c)
+    let cells: List[List[UInt16]] := [[0, 1], [2, $123], [$345, 2]]
+    let colours: List[List[Byte]] := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
+    for i := 0 to 2 do
+        var t := Tile(cells: cells[i], tag: Byte(7 + i))
+        for k := 0 to 2 do
+            t.colours[k] := colours[i][k]
+        add(var p.tiles, t)
+    return p
+
+{ The parts `names` of `p`, as `bin` writes them. }
+function exported(p: Project, names: List[String], o: BinOptions := BinOptions()): PartFiles
+    var parts: PartFiles := [:]
+    for n in names do
+        parts[n] := binPart(p, n, o).get()
+    return parts
+
+function tileCells(p: Project): List[List[UInt16]]
+    return for t in p.tiles do t.cells
+
+function zeros(count: Integer): List[Byte]
+    return for i := 1 to count do Byte(0)
+
+{ Three sprites, numbered in their bytes, in one 2 x 2 tile. }
+function spriteProject(): SpriteProject
+    var p := SpriteProject(
+        version: 5,
+        tileSystem: true,
+        tileWidth: 2,
+        tileHeight: 2,
+        spriteOverlay: 1,
+        tileOverlay: 1,
+    )
+    p.colours[0] := 1
+    p.colours[1] := 2
+    p.colours[2] := 3
+    for i := 0 to 2 do
+        var s := Sprite(attributes: Byte($80 + 4 + i))
+        for j := 0 to 62 do
+            s.data[j] := Byte(i * 10 + j)
+        add(var p.sprites, s)
+    p.tiles := [SpriteTile(cells: [0, 1, 2, 0], attributes: $10, tag: 5)]
+    return p
+
+function attributesOf(p: SpriteProject): List[Byte]
+    return for s in p.sprites do s.attributes
+
+{ ---------------------------------------------------------------- CharPad import }
+
+test "round trip of everything with 16-bit cells"
+    let p := charProject()
+    let names := ["chars", "char-attribs", "tiles-lo", "tiles-hi", "tile-tags", "map-lo", "map-hi"]
+    let o := ImportOptions(cells: CellFormat.Bits16, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 2)
+    let q := importCtm(exported(p, names, BinOptions(cells: CellFormat.Bits16)), o, importedCtm()).get()
+    var expected: List[CharDef] := []
+    for c in p.chars do
+        var e := CharDef(data: c.data, material: c.material)
+        e.colours[0] := c.colours[0]
+        add(var expected, e)
+    assert q.chars = expected
+    assert q.colouring = ColouringMethod.PerChar
+    assert q.tileSystem and q.tileWidth = 2 and q.tileHeight = 1
+    assert tileCells(q) = tileCells(p)
+    assert (for t in q.tiles do t.tag) = [7, 8, 9]
+    assert q.map = p.map and q.mapWidth = 3 and q.mapHeight = 2
+
+test "cell widths"
+    let p := charProject()
+    for cells in [CellFormat.Bits12, CellFormat.Bits16, CellFormat.Word] do
+        let names := if isSplit(cells) then ["tiles-lo", "tiles-hi", "map-lo", "map-hi"] else ["tiles", "map"]
+        let parts := exported(p, concat(["chars"], names), BinOptions(cells: cells))
+        let o := ImportOptions(cells: cells, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 2)
+        let q := importCtm(parts, o, importedCtm()).get()
+        assert tileCells(q) = tileCells(p), cellFormatName(cells)
+        assert q.map = p.map, cellFormatName(cells)
+    { 12 bits with an odd cell count: the last nibble is padding. }
+    var parts := exported(p, ["chars"])
+    parts["map-lo"] := [1, 2, 3]
+    parts["map-hi"] := [$12, $30]
+    let q := importCtm(parts, ImportOptions(cells: CellFormat.Bits12, mapWidth: 3, mapHeight: 1), importedCtm())
+    assert q.get().map = [$101, $202, $303]
+
+test "8-bit cells"
+    var parts: PartFiles := [:]
+    parts["chars"] := zeros(16)
+    parts["map"] := [0, 1, 1, 0]
+    let q := importCtm(parts, ImportOptions(mapWidth: 2, mapHeight: 2), importedCtm()).get()
+    assert length(q.chars) = 2 and not q.tileSystem and q.map = [0, 1, 1, 0]
+    assert q.colouring = ColouringMethod.PerProject
+
+test "bitmap attributes"
+    var p := charProject(mode: DisplayMode.MulticolourBitmap, colouring: ColouringMethod.PerTile)
+    p.tiles[1].cells[1] := 1
+    p.tiles[2].cells[0] := 1
+    let parts := exported(p, ["chars", "tiles", "tile-attribs", "tile-attribs-l2"])
+    let base := Project(version: 9, displayMode: DisplayMode.MulticolourBitmap)
+    let q := importCtm(parts, ImportOptions(tileWidth: 2, tileHeight: 1), base).get()
+    assert q.colouring = ColouringMethod.PerTile
+    assert collect(iter(q.tiles[1].colours)) = [10, 5, 6]
+    assert collect(iter(q.tiles[2].colours)) = [11, 7, 1]
+
+test "char attributes: material and colour, L2 nibbles"
+    var parts: PartFiles := [:]
+    parts["chars"] := zeros(16)
+    parts["char-attribs"] := [$3A, $1F]
+    parts["char-attribs-l2"] := [$52, $00]
+    let base := Project(version: 9, displayMode: DisplayMode.HiresBitmap)
+    let q := importCtm(parts, ImportOptions(), base).get()
+    assert q.chars[0].material = 3 and collect(iter(q.chars[0].colours)) = [10, 2, 5]
+    assert q.chars[1].material = 1 and q.chars[1].colours[0] = 15
+    assert q.colouring = ColouringMethod.PerChar
+    { keepColouring leaves the colouring alone }
+    let kept := importCtm(parts, ImportOptions(keepColouring: true), base).get()
+    assert kept.colouring = ColouringMethod.PerProject
+
+test "CharPad import errors"
+    var parts: PartFiles := [:]
+    let none := ImportOptions()
+    let tiles := ImportOptions(tileWidth: 2, tileHeight: 1)
+    assert importCtm(parts, none, importedCtm()).isErr()  { no chars }
+    parts["chars"] := zeros(12)
+    assert importCtm(parts, none, importedCtm()).isErr()  { half a char }
+    parts["chars"] := zeros(16)
+    parts["char-attribs"] := [1]
+    assert importCtm(parts, none, importedCtm()).isErr()  { one per char }
+    remove(var parts, "char-attribs")
+    parts["char-attribs-l2"] := [1, 2]
+    assert importCtm(parts, none, importedCtm()).isErr()  { not a bitmap mode }
+    remove(var parts, "char-attribs-l2")
+    parts["tiles"] := [0, 1, 1]
+    assert importCtm(parts, none, importedCtm()).isErr()  { no --tile-size }
+    assert importCtm(parts, tiles, importedCtm()).isErr()  { half a tile }
+    parts["tiles"] := [0, 1]
+    parts["tile-attribs"] := [1, 2]
+    assert importCtm(parts, tiles, importedCtm()).isErr()  { one per tile }
+    remove(var parts, "tile-attribs")
+    parts["map"] := [0, 0, 0]
+    assert importCtm(parts, tiles, importedCtm()).isErr()  { no map size }
+    let twoByTwo := ImportOptions(tileWidth: 2, tileHeight: 1, mapWidth: 2, mapHeight: 2)
+    assert importCtm(parts, twoByTwo, importedCtm()).isErr()
+    let split := ImportOptions(cells: CellFormat.Bits16, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 1)
+    assert importCtm(parts, split, importedCtm()).isErr()
+    parts["colour-map"] := [0]
+    let fits := ImportOptions(tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 1)
+    assert importCtm(parts, fits, importedCtm()).isErr()
+
+{ -------------------------------------------------------------- SpritePad import }
+
+test "SpritePad round trip"
+    let p := spriteProject()
+    var parts: PartFiles := [:]
+    for n in ["sprites", "tiles", "tile-attribs", "tile-tags"] do
+        parts[n] := binPart(p, n).get()
+    let q := importSpd(parts, ImportOptions(tileWidth: 2, tileHeight: 2), importedSpd()).get()
+    assert q.sprites = p.sprites
+    assert q.tiles = p.tiles
+    assert q.tileSystem and q.tileWidth = 2
+
+test "attribute styles"
+    var sprites := zeros(128)
+    sprites[63] := $15  { SEUCK: multicolour, colour 5 }
+    sprites[127] := $06  { hires, colour 6 }
+    var parts: PartFiles := ["sprites": sprites]
+    let spritePad := ImportOptions(spriteAttribs: SpriteAttribStyle.SpritePad)
+    let seuck := ImportOptions(spriteAttribs: SpriteAttribStyle.Seuck)
+    let blank := ImportOptions(spriteAttribs: SpriteAttribStyle.Blank)
+    assert attributesOf(importSpd(parts, spritePad, importedSpd()).get()) = [$15, $06]
+    assert attributesOf(importSpd(parts, seuck, importedSpd()).get()) = [$85, $06]
+    assert attributesOf(importSpd(parts, blank, importedSpd()).get()) = [$8C, $8C]
+    parts["sprite-attribs"] := [$A1, $42]
+    assert attributesOf(importSpd(parts, blank, importedSpd()).get()) = [$A1, $42]
+
+test "SpritePad import errors"
+    var parts: PartFiles := [:]
+    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    parts["sprites"] := zeros(65)
+    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    parts["sprites"] := zeros(64)
+    parts["sprite-attribs"] := [1, 2]
+    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    remove(var parts, "sprite-attribs")
+    parts["tile-tags"] := [1]
+    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    parts["tiles"] := [0, 0, 0]
+    assert importSpd(parts, ImportOptions(tileWidth: 2, tileHeight: 2), importedSpd()).isErr()
+    parts["sprite-anims"] := [0]
+    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+
+{ ---------------------------------------------------------------- load addresses }
+
+test "load addresses: skip, detect and none"
+    let data: List[Byte] := [0, $20, 1, 2, 3, 4, 5, 6, 7, 8]
+    let rest: List[Byte] := [1, 2, 3, 4, 5, 6, 7, 8]
+    let found := Ok(LoadedFile(data: rest, address: Some($2000)))
+    assert withoutLoadAddress(data, "skip", 0) = found
+    assert withoutLoadAddress(data, "detect", 8) = found
+    assert withoutLoadAddress(data, "detect", 0) = Ok(LoadedFile(data: data, address: None))
+    let odd: List[Byte] := [$20, 1, 2, 3, 4, 5, 6, 7, 8]
+    assert withoutLoadAddress(odd, "detect", 8) = Ok(LoadedFile(data: odd, address: None))
+    assert withoutLoadAddress(data, "none", 8) = Ok(LoadedFile(data: data, address: None))
+    assert withoutLoadAddress([1], "skip", 0).isErr()

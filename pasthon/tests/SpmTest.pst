@@ -1,0 +1,65 @@
+unit SpmTest
+
+{ Tests of `Spm` (Spritemate projects) on tests/files/spm, against the SPD V5 file they
+  were made from. `pst test pasthon/tests` runs them in this folder. }
+
+uses InOut from "..", Json, Spd from "..", Spm from "..", Strings
+
+function fileBytes(name: String): List[Byte]
+    return readWhole("../../tests/files/{name}").get()
+
+function spd(name: String): SpriteProject
+    return parseSpd(fileBytes("spd5/{name}.spd")).get()
+
+function spm(name: String): SpriteProject
+    return parseSpm(fileBytes("spm/{name}.spm")).get()
+
+function spmBytes(p: SpriteProject): List[Byte]
+    var leftOut: List[String] := []
+    return toSpm(p, var leftOut).get()
+
+function json(data: List[Byte]): JValue
+    return parse(fromBytes(data)).get()
+
+function refused(text: String): Boolean
+    return parseSpm(bytes(text)).isErr()
+
+test "reads what the SPD V5 file holds"
+    let spd5 := spd("sprites")
+    let p := spm("sprites")
+    assert p.version = SpmVersion
+    assert p.colours = spd5.colours
+    assert p.sprites = spd5.sprites
+    assert not p.tileSystem
+
+test "older Spritemates' pen names"
+    let p := spm("legacy")
+    assert p.sprites = collect(take(iter(spd("sprites").sprites), 2))
+    assert p.colours = [6, 10, 3]
+
+test "writes the file we made"
+    assert json(spmBytes(spd("sprites"))) = json(fileBytes("spm/sprites.spm"))
+
+test "multicolour pens map to the SPD bit pairs"
+    var p := spd("sprites")
+    p.sprites := [p.sprites[0]]
+    p.sprites[0].attributes := $81
+    p.sprites[0].data[0] := %00_01_10_11
+    let j := json(spmBytes(p))
+    let row := items(items(field(items(field(j, "sprites"))[0], "pixels"))[0])
+    assert (for k := 0 to 7 do asInteger(row[k]).get()) = [0, 0, 2, 2, 1, 1, 3, 3]
+    assert length(spm("sprites").sprites) = 6
+    assert parseSpm(spmBytes(p)).get().sprites = p.sprites
+
+test "what Spritemate can't hold is left out"
+    var leftOut: List[String] := []
+    _ := toSpm(spd("tiles_anims"), var leftOut)
+    assert length(leftOut) = 2
+    assert find(leftOut[0], sub: "tile").isSome()
+
+test "broken files"
+    assert refused("not json")
+    assert refused("\{}")
+    assert refused("\{\"colors\":\{\"0\":1,\"2\":2,\"3\":3},\"sprites\":[]}")
+    assert refused("\{\"colors\":\{\"0\":1,\"2\":2,\"3\":3},\"sprites\":[\{\"color\":1,\"pixels\":[]}]}")
+    assert refused("\{\"colors\":\{\"0\":16,\"2\":2,\"3\":3},\"sprites\":[\{\"color\":1,\"pixels\":[]}]}")

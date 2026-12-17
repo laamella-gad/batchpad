@@ -1,0 +1,120 @@
+unit PetmateTest
+
+{ Tests of `Petmate` (Petmate workspaces) on tests/files/petmate. `pst test pasthon/tests`
+  runs them in this folder. }
+
+uses Ctm from "..", InOut from "..", Json, Petmate from "..", RawBin from "..", Strings
+
+function fileBytes(name: String): List[Byte]
+    return readWhole("../../tests/files/petmate/{name}").get()
+
+function project(name: String): Project
+    return parsePetmate(fileBytes(name), 0).get()
+
+function petmate(p: Project): List[Byte]
+    var leftOut: List[String] := []
+    return toPetmate(p, var leftOut).get()
+
+function refused(text: String): Boolean
+    return parsePetmate(bytes(text), 0).isErr()
+
+test "reads screens with the ROM charsets"
+    let data := fileBytes("screens.petmate")
+    let p := parsePetmate(data, 0).get()
+    { Nim's `petmateScreens`: the count of screens is in every screen read }
+    assert p.screen.screens = 2
+    assert p.displayMode = DisplayMode.HiresText and p.colouring = ColouringMethod.PerChar
+    assert not p.tileSystem
+    assert p.mapWidth = 4 and p.mapHeight = 3 and length(p.map) = 12
+    { cell 1,1 }
+    assert p.map[5] = 15 and p.cellColours[5] = 2
+    assert p.chipColours[0] = 6 and p.screen.border = 14
+    assert p.screen.romChars = "upper" and p.screen.name = "title"
+    assert length(p.chars) = 256 and p.chars[3].data = [0, 0, 0, 0, 0, 0, 0, 0]
+    { its first cell's colour }
+    assert p.chars[3].colours[0] = 1
+    { unused }
+    assert p.chars[200].colours[0] = 14
+    let q := parsePetmate(data, 1).get()
+    assert q.mapWidth = 2 and q.screen.romChars = "lower" and q.screen.name = ""
+    assert parsePetmate(data, 2).isErr()
+
+test "reads its own charset"
+    let p := project("custom.petmate")
+    assert p.screen.romChars = "" and p.screen.fontName = "myfont" and p.screen.name = "level"
+    assert p.chars[1].data[2] = Byte((10 * 7 + 3) mod 256)
+    assert p.chars[255].data[7] = Byte((2047 * 7 + 3) mod 256)
+    assert p.map = [0, 1, 2, 1, 0, 255]
+    assert p.cellColours = [5, 5, 2, 9, 5, 1]
+
+test "version 1 has no charset field"
+    let p := project("v1.petmate")
+    assert p.screen.romChars = "upper" and p.map = [32, 33]
+
+test "writes the file we made"
+    assert petmate(project("custom.petmate")) = fileBytes("custom.petmate")
+    let data := fileBytes("screens.petmate")
+    for screen := 0 to 1 do
+        let p := parsePetmate(data, screen).get()
+        assert p.screen.screens = 2
+        var q := parsePetmate(petmate(p), 0).get()
+        assert q.screen.screens = 1
+        q.screen.screens := 2
+        assert q = p, "screen {screen}"
+
+test "colour-map gives the cell colours"
+    let p := project("custom.petmate")
+    assert binPart(p, "colour-map") = Ok([5, 5, 2, 9, 5, 1])
+    assert binPart(p, "map") = Ok([0, 1, 2, 1, 0, 255])
+
+test "a CharPad project as a Petmate screen"
+    var p := project("custom.petmate")
+    p.cellColours := []
+    p.screen := ScreenExtras()
+    p.displayMode := DisplayMode.MulticolourText
+    p.chars[0].material := 1
+    var leftOut: List[String] := []
+    let j := parse(fromBytes(toPetmate(p, var leftOut).get())).get()
+    assert length(leftOut) = 2
+    assert find(leftOut[0], sub: "multicolour").isSome()
+    assert find(leftOut[1], sub: "materials").isSome()
+    let fb := items(field(j, "framebufs"))[0]
+    assert asString(field(fb, "charset")) = Some("custom_1")
+    assert asInteger(field(fb, "borderColor")) = Some(0)
+    { colours per char now: the first cell's colour; char 1 first seen with 5 }
+    let cell := items(items(field(fb, "framebuf"))[1])[0]
+    assert asInteger(field(cell, "color")) = Some(5)
+    { tiles are expanded }
+    p.tileSystem := true
+    p.tileWidth := 1
+    p.tileHeight := 2
+    p.tiles := [Tile(cells: [1, 2]), Tile(cells: [3, 4])]
+    p.mapWidth := 2
+    p.mapHeight := 1
+    p.map := [1, 0]
+    let q := parsePetmate(petmate(p), 0).get()
+    assert q.mapWidth = 2 and q.mapHeight = 2 and q.map = [3, 1, 4, 2]
+
+test "what CTM can't hold is left out"
+    { every char of screen 0 is used once: its colour says it all }
+    var leftOut: List[String] := []
+    _ := toCtm(project("screens.petmate"), 9, var leftOut)
+    assert leftOut = ["the C64 ROM charset (upper case); the chars are blank"]
+    { char 1 is in colour 5 and 9 }
+    leftOut := []
+    _ := toCtm(project("custom.petmate"), 9, var leftOut)
+    assert leftOut = ["colours of 1 map cell (only Petmate has a colour per cell)"]
+
+test "refusals"
+    assert refused("not json")
+    assert refused("\{\"version\":3,\"framebufs\":[]}")
+    assert refused("\{\"version\":2,\"framebufs\":[\{\"width\":1,\"height\":1,\"backgroundColor\":0,\"borderColor\":0,\"charset\":\"custom_9\",\"framebuf\":[[\{\"code\":0,\"color\":0}]]}]}")
+    assert refused("\{\"version\":2,\"framebufs\":[\{\"width\":1,\"height\":1,\"backgroundColor\":0,\"borderColor\":0,\"framebuf\":[[\{\"code\":0,\"color\":16}]]}]}")
+    assert refused("\{\"version\":2,\"framebufs\":[\{\"width\":2,\"height\":1,\"backgroundColor\":0,\"borderColor\":0,\"framebuf\":[[\{\"code\":0,\"color\":1}]]}]}")
+    var leftOut: List[String] := []
+    var p := project("v1.petmate")
+    p.displayMode := DisplayMode.HiresBitmap
+    assert toPetmate(p, var leftOut).isErr()
+    p := project("v1.petmate")
+    p.mapWidth := 1025
+    assert toPetmate(p, var leftOut).isErr()

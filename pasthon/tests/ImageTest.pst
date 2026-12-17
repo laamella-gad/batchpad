@@ -1,0 +1,412 @@
+unit ImageTest
+
+{ Tests of `Palettes`, `Image` (PNG, BMP and GIF output) and `Preview`, ported from
+  tests/timage.nim. `pst test pasthon/tests` runs them in this folder. }
+
+uses Ctm from "..", Image from "..", Palettes from "..", Preview from "..", Spd from "..", Strings
+
+type
+    DecodedPng = record
+        width: Integer := 0
+        height: Integer := 0
+        rows: List[List[Byte]] := []
+        palette: List[Byte] := []
+
+    DecodedGif = record
+        width: Integer := 0
+        height: Integer := 0
+        delays: List[Integer] := []
+        frames: List[List[Integer]] := []
+
+function part(data: List[Byte], start, stop: Integer): List[Byte]
+    return for i := start to stop - 1 do data[i]
+
+function be32(s: List[Byte], at: Integer): Integer
+    var n := 0
+    for i := 0 to 3 do
+        n := n * 256 + Integer(s[at + i])
+    return n
+
+function repeatedByte(b: Byte, count: Integer): List[Byte]
+    return for i := 1 to count do b
+
+function repeatedNumber(n: Integer, count: Integer): List[Integer]
+    return for i := 1 to count do n
+
+{ Reads back what `toPng` writes: stored blocks, no filters. }
+function decode(png: List[Byte]): DecodedPng
+    var d := DecodedPng()
+    assert part(png, 0, stop: 8) = [$89, $50, $4E, $47, $0D, $0A, $1A, $0A]
+    var at := 8
+    var idat: List[Byte] := []
+    while at < length(png) do
+        let n := be32(png, at)
+        let kind := fromBytes(part(png, at + 4, stop: at + 8))
+        let data := part(png, at + 8, stop: at + 8 + n)
+        case kind of
+            "IHDR":
+                d.width := be32(data, 0)
+                d.height := be32(data, 4)
+                assert part(data, 8, stop: 13) = [8, 3, 0, 0, 0]
+            "PLTE":
+                d.palette := data
+            "IDAT":
+                append(var idat, data)
+            else:
+                pass
+        inc(var at, 12 + n)
+    var raw: List[Byte] := []
+    { after the zlib header }
+    var i := 2
+    while true do
+        let last := idat[i] = 1
+        let n := Integer(idat[i + 1]) + 256 * Integer(idat[i + 2])
+        assert Integer(idat[i + 3]) = ((not n) and $FF)
+        append(var raw, part(idat, i + 5, stop: i + 5 + n))
+        inc(var i, 5 + n)
+        if last then
+            break
+    for y := 0 to d.height - 1 do
+        assert raw[y * (d.width + 1)] = 0
+        add(var d.rows, part(raw, y * (d.width + 1) + 1, stop: (y + 1) * (d.width + 1)))
+    return d
+
+function px(image: Picture, x, y: Integer): Integer
+    return Integer(image.pixels[y * image.width + x])
+
+function row(image: Picture, y, x0, n: Integer): List[Integer]
+    return for x := x0 to x0 + n - 1 do Integer(image.pixels[y * image.width + x])
+
+function charProject(mode: DisplayMode, colouring: ColouringMethod := ColouringMethod.PerProject): Project
+    var p := Project(version: 9, displayMode: mode, colouring: colouring)
+    p.chipColours := [6, 11, 12, 13]
+    p.colours := [14, 3, 4]
+    { Char 0: 00 01 10 11 across the first row, then the same as bits 1 0 1 0 ... }
+    p.chars := [
+        CharDef(data: [%00011011, %10101010, 0, 0, 0, 0, 0, 0], colours: [9, 5, 7]),
+        CharDef(data: [$FF, 0, 0, 0, 0, 0, 0, 0], colours: [2, 0, 0]),
+    ]
+    return p
+
+function charsOf(p: Project): Picture
+    return preview(p, "chars", 0).get()
+
+{ ------------------------------------------------------------------- palettes }
+
+test "the colours, names and comments"
+    var text := "; VICE\n"
+    for i := 0 to 15 do
+        let name := if i = 3 then " \"Cyan\"" else ""
+        text := "{text}#{hexText(i * 16 + 1, digits: 2)}0203{name}\n"
+    let p := parsePalette("{text}\n").get()
+    assert p[0] = $010203 and p[3] = $310203 and p[15] = $F10203
+
+test "palette mistakes"
+    assert parsePalette("#000000\n").isErr()
+    assert parsePalette(repeated("#00000\n", count: 16)).isErr()
+    assert parsePalette(repeated("000000\n", count: 16)).isErr()
+    assert parsePalette(repeated("#00000g\n", count: 16)).isErr()
+    assert parsePalette(repeated("#000000\n", count: 17)).isErr()
+    assert readPalette("/nonexistent.pal").isErr()
+
+{ ------------------------------------------------------------------------- PNG }
+
+test "indexed, scaled"
+    var image := newPicture(3, height: 2, fill: 0)
+    image.pixels := [0, 1, 2, 15, 7, 3]
+    let d := decode(toPng(image, Vice, scale: 2))
+    assert d.width = 6 and d.height = 4
+    assert d.rows[0] = [0, 0, 1, 1, 2, 2]
+    assert d.rows[1] = d.rows[0]
+    assert d.rows[3] = [15, 15, 7, 7, 3, 3]
+    assert length(d.palette) = 48 and part(d.palette, 3, stop: 6) = [$FF, $FF, $FF]
+
+test "bigger than one stored block"
+    let image := newPicture(300, height: 300, fill: 5)
+    let d := decode(toPng(image, Vice))
+    assert length(d.rows) = 300 and d.rows[299] = repeatedByte(5, count: 300)
+
+{ ------------------------------------------------------------------------- GIF }
+
+{ GIF's LZW, minimum code size 4, from the sub-blocks' bytes. }
+function lzwDecode(data: List[Byte]): List[Integer]
+    var result: List[Integer] := []
+    var table: List[List[Integer]] := for i := 0 to 17 do [i]
+    var size := 5
+    var bits := 0
+    var nbits := 0
+    var prev: List[Integer] := []
+    for ch in data do
+        bits := bits or (Integer(ch) shl nbits)
+        inc(var nbits, 8)
+        while nbits >= size do
+            let code := bits and ((1 shl size) - 1)
+            bits := bits shr size
+            dec(var nbits, size)
+            if code = 16 then
+                table := for i := 0 to 17 do [i]
+                size := 5
+                prev := []
+            else if code = 17 then
+                return result
+            else
+                { past the table: the code about to be defined }
+                let entry := if code < length(table) then table[code] else concat(prev, [prev[0]])
+                append(var result, entry)
+                if length(prev) > 0 then
+                    add(var table, concat(prev, [entry[0]]))
+                prev := entry
+                if length(table) = (1 shl size) and size < 12 then
+                    inc(var size)
+    return result
+
+{ The data of the sub-blocks from `at` on; `at` ends after the terminator. }
+function blocks(gif: List[Byte], var at: Integer): List[Byte]
+    var data: List[Byte] := []
+    while gif[at] <> 0 do
+        let n := Integer(gif[at])
+        append(var data, part(gif, at + 1, stop: at + 1 + n))
+        inc(var at, n + 1)
+    inc(var at)
+    return data
+
+function decodeGif(gif: List[Byte]): DecodedGif
+    var d := DecodedGif()
+    assert part(gif, 0, stop: 6) = bytes("GIF89a")
+    d.width := Integer(gif[6]) + 256 * Integer(gif[7])
+    d.height := Integer(gif[8]) + 256 * Integer(gif[9])
+    assert gif[10] = $F3
+    var at := 13 + 48
+    while gif[at] <> 59 do
+        case gif[at] of
+            $21:
+                let label := gif[at + 1]
+                inc(var at, 2)
+                let data := blocks(gif, var at)
+                if label = $F9 then
+                    add(var d.delays, Integer(data[1]) + 256 * Integer(data[2]))
+            $2C:
+                assert part(gif, at + 9, stop: at + 11) = [0, 4]
+                inc(var at, 11)
+                add(var d.frames, lzwDecode(blocks(gif, var at)))
+            else:
+                assert false, "unknown block {gif[at]}"
+    return d
+
+function contains(data: List[Byte], wanted: List[Byte]): Boolean
+    for i := 0 to length(data) - length(wanted) do
+        if part(data, i, stop: i + length(wanted)) = wanted then
+            return true
+    return false
+
+test "frames, delay and loop"
+    var a := newPicture(3, height: 2, fill: 0)
+    a.pixels := [0, 1, 2, 3, 4, 5]
+    let b := newPicture(3, height: 2, fill: 15)
+    let d := decodeGif(toGif([a, b], Vice, 7, scale: 2))
+    assert d.width = 6 and d.height = 4
+    assert d.delays = [7, 7]
+    assert d.frames[1] = repeatedNumber(15, count: 24)
+    assert (for i := 0 to 5 do d.frames[0][i]) = [0, 0, 1, 1, 2, 2]
+    assert (for i := 18 to 23 do d.frames[0][i]) = [3, 3, 4, 4, 5, 5]
+    assert contains(toGif([a], Vice, 7), wanted: bytes("NETSCAPE2.0"))
+
+test "long frames: the code size grows and the table is reset"
+    var image := newPicture(150, height: 150, fill: 0)
+    var x: UInt32 := 12345
+    for i := 0 to length(image.pixels) - 1 do
+        x := UInt32((Integer(x) * 1664525 + 1013904223) and $FFFFFFFF)
+        image.pixels[i] := Byte((x shr 24) and 15)
+    let d := decodeGif(toGif([image], Vice, 2))
+    assert length(d.frames[0]) = 150 * 150
+    assert d.frames[0] = (for p in image.pixels do Integer(p))
+    let flat := newPicture(200, height: 200, fill: 3)
+    assert decodeGif(toGif([flat], Vice, 2)).frames[0] = repeatedNumber(3, count: 40000)
+
+{ ---------------------------------------------------------- CharPad previews }
+
+test "hires text: the char's colour on $d021"
+    var p := charProject(DisplayMode.HiresText, ColouringMethod.PerChar)
+    let image := charsOf(p)
+    assert image.width = 16 and image.height = 8
+    { 00011011 in colour 9 }
+    assert row(image, 0, x0: 0, n: 8) = [6, 6, 6, 9, 9, 6, 9, 9]
+    assert row(image, 0, x0: 8, n: 8) = [2, 2, 2, 2, 2, 2, 2, 2]
+    p.colouring := ColouringMethod.PerProject
+    assert row(charsOf(p), 0, x0: 0, n: 8)[3] = 14
+
+test "multicolour text: colour 8-15 is multicolour, 0-7 is hires"
+    let p := charProject(DisplayMode.MulticolourText, ColouringMethod.PerChar)
+    let image := charsOf(p)
+    { 00 01 10 11: $d021, $d022, $d023, the colour's low three bits. }
+    assert row(image, 0, x0: 0, n: 8) = [6, 6, 11, 11, 12, 12, 1, 1]
+    { 10 10 10 10 }
+    assert row(image, 1, x0: 0, n: 8) = [12, 12, 12, 12, 12, 12, 12, 12]
+    { colour 2: hires }
+    assert row(image, 0, x0: 8, n: 8) = [2, 2, 2, 2, 2, 2, 2, 2]
+
+test "ECM: the char number picks the background"
+    var p := charProject(DisplayMode.EcmText, ColouringMethod.PerProject)
+    for i := 1 to 64 do
+        add(var p.chars, CharDef())
+    p.chars[65] := CharDef(data: [$FF, 0, 0, 0, 0, 0, 0, 0])
+    let image := charsOf(p)
+    { Char 1 is in the first bank, char 65 shows char 1's shape on $d022. }
+    assert row(image, 0, x0: 8, n: 8) = [14, 14, 14, 14, 14, 14, 14, 14]
+    assert row(image, 1, x0: 8, n: 8) = [6, 6, 6, 6, 6, 6, 6, 6]
+    assert px(image, 65 mod 16 * 8, y: 4 * 8 + 1) = 11
+
+test "hires bitmap: screen nibbles"
+    var p := charProject(DisplayMode.HiresBitmap, ColouringMethod.PerChar)
+    { low nibble 5 for 0 bits, high 7 for 1 bits }
+    p.chars[0].colours := [0, 5, 7]
+    assert row(charsOf(p), 0, x0: 0, n: 8) = [5, 5, 5, 7, 7, 5, 7, 7]
+
+test "multicolour bitmap: $d021, high nibble, low nibble, colour RAM"
+    var p := charProject(DisplayMode.MulticolourBitmap, ColouringMethod.PerChar)
+    p.chars[0].colours := [9, 5, 7]
+    assert row(charsOf(p), 0, x0: 0, n: 8) = [6, 6, 7, 7, 5, 5, 9, 9]
+
+test "tiles and map with per tile colours"
+    var p := charProject(DisplayMode.HiresText, ColouringMethod.PerTile)
+    p.tileSystem := true
+    p.tileWidth := 2
+    p.tileHeight := 1
+    p.tiles := [Tile(cells: [1, 0], colours: [10, 0, 0]), Tile(cells: [0, 1], colours: [11, 0, 0])]
+    p.mapWidth := 2
+    p.mapHeight := 1
+    p.map := [1, 0]
+    let tiles := preview(p, "tiles", 1).get()
+    assert tiles.width = 16 and tiles.height = 16
+    assert row(tiles, 0, x0: 0, n: 8) = [10, 10, 10, 10, 10, 10, 10, 10]
+    assert row(tiles, 8, x0: 8, n: 8) = [11, 11, 11, 11, 11, 11, 11, 11]
+    let map := preview(p, "map", 0).get()
+    assert map.width = 32 and map.height = 8
+    assert row(map, 0, x0: 0, n: 4) = [6, 6, 6, 11]
+    assert row(map, 0, x0: 16, n: 12) = [10, 10, 10, 10, 10, 10, 10, 10, 6, 6, 6, 10]
+    { no such tile: left as the background }
+    p.map[1] := 5
+    assert row(preview(p, "map", 0).get(), 0, x0: 16, n: 16) = repeatedNumber(6, count: 16)
+
+test "a colour per map cell (Petmate)"
+    var p := charProject(DisplayMode.HiresText, ColouringMethod.PerChar)
+    p.mapWidth := 2
+    p.mapHeight := 1
+    p.map := [1, 1]
+    p.cellColours := [3, 4]
+    let wanted := concat(repeatedNumber(3, count: 8), repeatedNumber(4, count: 8))
+    assert row(preview(p, "map", 0).get(), 0, x0: 0, n: 16) = wanted
+
+test "TED colours (CharPad C16): 7 bits, bit 3 of the chroma says multicolour"
+    var p := charProject(DisplayMode.HiresText, ColouringMethod.PerChar)
+    p.ted := true
+    p.chipColours := [$71, $32, $45, 0]
+    p.chars[0].colours := [$5A, 0, 0]
+    assert row(charsOf(p), 0, x0: 0, n: 8) = [$71, $71, $71, $5A, $5A, $71, $5A, $5A]
+    p.displayMode := DisplayMode.MulticolourText
+    { multicolour: the 11 pen is the colour without bit 3, luma kept }
+    assert row(charsOf(p), 0, x0: 0, n: 8) = [$71, $71, $32, $32, $45, $45, $52, $52]
+    { chroma 2: hires }
+    p.chars[0].colours := [$52, 0, 0]
+    assert row(charsOf(p), 0, x0: 0, n: 8)[3] = $52
+    p.displayMode := DisplayMode.MulticolourBitmap
+    p.chars[0].colours := [0, $15, $27]
+    { no colour RAM on the C16: pen 11 is chip colour 1 }
+    assert row(charsOf(p), 0, x0: 0, n: 8) = [$71, $71, $27, $27, $15, $15, $32, $32]
+    p.displayMode := DisplayMode.HiresBitmap
+    assert row(charsOf(p), 0, x0: 0, n: 8) = [$15, $15, $15, $27, $27, $15, $27, $27]
+
+{ The 32 bit number at `at`, the lowest byte first. }
+function le32(b: List[Byte], at: Integer): Integer
+    var n := 0
+    for i := 3 downto 0 do
+        n := n * 256 + Integer(b[at + i])
+    return n
+
+test "BMP"
+    var image := newPicture(3, height: 2, fill: 0)
+    image.pixels := [1, 2, 3, 4, 5, $16]
+    let b := toBmp(image, Vice, scale: 2)
+    assert part(b, 0, stop: 2) = bytes("BM") and le32(b, 2) = length(b)
+    assert le32(b, 10) = 14 + 40 + 64 and le32(b, 14) = 40 and le32(b, 18) = 6 and le32(b, 22) = 4
+    assert b[28] = 8 and le32(b, 46) = 16
+    assert part(b, 54, stop: 58) = [0, 0, 0, 0] and part(b, 58, stop: 62) = [$FF, $FF, $FF, 0]
+    { red as BGR }
+    assert part(b, 62, stop: 65) = [$58, $3C, $AF]
+    { rows bottom first, 6 pixels padded to 8 }
+    let pixels := part(b, le32(b, 10), stop: length(b))
+    assert length(pixels) = 4 * 8
+    assert part(pixels, 0, stop: 8) = [4, 4, 5, 5, 6, 6, 0, 0]
+    assert part(pixels, 16, stop: 24) = [1, 1, 2, 2, 3, 3, 0, 0]
+
+test "a PNG with the 128 TED colours"
+    var image := newPicture(2, height: 1, fill: 0)
+    image.pixels := [$00, $71]
+    let pal: Palette := for i := 0 to 127 do i shl 16
+    let d := decode(toPng(image, pal))
+    assert length(d.palette) = 384 and d.rows[0] = [$00, $71]
+
+test "CharPad preview mistakes"
+    let p := charProject(DisplayMode.HiresText)
+    assert preview(p, "tiles", 0).isErr()
+    assert preview(p, "map", 0).isErr()
+    assert preview(p, "sprites", 0).isErr()
+
+{ -------------------------------------------------------- SpritePad previews }
+
+function sprites(): SpriteProject
+    var p := SpriteProject(version: 5, tileSystem: true, tileWidth: 2, tileHeight: 1)
+    p.colours := [1, 2, 3]
+    var hires := Sprite(attributes: $05)
+    var multi := Sprite(attributes: $87)
+    hires.data[0] := %10100000
+    multi.data[0] := %00011011
+    p.sprites := [hires, multi]
+    p.tiles := [SpriteTile(cells: [1, 0])]
+    return p
+
+test "hires and multicolour"
+    let image := preview(sprites(), "sprites", 0).get()
+    assert image.width = 48 and image.height = 21
+    assert row(image, 0, x0: 0, n: 4) = [5, 1, 5, 1]
+    assert row(image, 1, x0: 0, n: 4) = [1, 1, 1, 1]
+    { 00 01 10 11: background, multicolour 1, the sprite's colour, multicolour 2. }
+    assert row(image, 0, x0: 24, n: 8) = [1, 1, 2, 2, 7, 7, 3, 3]
+
+test "sprite tiles"
+    let image := preview(sprites(), "tiles", 0).get()
+    assert image.width = 48 and image.height = 21
+    assert row(image, 0, x0: 0, n: 8) = [1, 1, 2, 2, 7, 7, 3, 3]
+    assert row(image, 0, x0: 24, n: 4) = [5, 1, 5, 1]
+
+test "animation order"
+    assert playOrder(Animation(first: 2, last: 4)) = [2, 3, 4]
+    assert playOrder(Animation(first: 4, last: 2)) = [4, 3, 2]
+    assert playOrder(Animation(first: 3, last: 3)) = [3]
+    assert playOrder(Animation(first: 1, last: 4, attributes: $10)) = [1, 2, 3, 4, 3, 2]
+    assert playOrder(Animation(first: 1, last: 2, attributes: $10)) = [1, 2]
+
+test "animation frames, with overlays"
+    var p := sprites()
+    p.spriteOverlay := 1
+    { overlay: sprite 1 over it }
+    p.sprites[0].attributes := $15
+    p.spriteAnims := [Animation(first: 0, last: 1, attributes: $10), Animation(first: 1, last: 1)]
+    p.tileAnims := [Animation(first: 0, last: 0)]
+    let frames := animationFrames(p, false, 0).get()
+    { ping-pong over two frames adds nothing }
+    assert length(frames) = 2
+    { Sprite 1 is drawn over sprite 0, its 00 pixels transparent. }
+    assert row(frames[0], 0, x0: 0, n: 8) = [5, 1, 2, 2, 7, 7, 3, 3]
+    assert row(frames[1], 0, x0: 0, n: 4) = [1, 1, 2, 2]
+    assert length(animationFrames(p, true, 0).get()) = 1
+    assert animationFrames(p, true, 0).get()[0].width = 48
+    assert animationFrames(p, false, 2).isErr()
+    p.spriteAnims[1].last := 9
+    assert animationFrames(p, false, 1).isErr()
+
+test "SpritePad preview mistakes"
+    var p := sprites()
+    assert preview(p, "map", 0).isErr()
+    p.tileSystem := false
+    assert preview(p, "tiles", 0).isErr()
