@@ -2,7 +2,7 @@
 
 Made by us from the V7 files in `tests/files/ctm7/` (read by a throwaway script
 and written out in the V4 layout of `docs/charpad.md`). V4 colours and gives
-materials per tile cell, not per char, and always has tiles. `tests/tctm.nim`
+materials per tile cell, not per char, and always has tiles. `pasthon/tests/CtmTest.pst`
 checks that they read back as described.
 
 | File | Holds |

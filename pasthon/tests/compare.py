@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Runs the Nim batchpad and the Pasthon port on the same input and reports every
-difference in output, written files, messages and exit code.
+"""Runs batchpad on every test file and compares a digest of each run (output, written
+files, messages and exit code) with the one recorded in pasthon/tests/expected.txt.gz.
 
-    pasthon/tests/compare.py [--only TEXT] [--mutations N] [FILE ...]
+    pasthon/tests/compare.py [--pst PROGRAM]
+    pasthon/tests/compare.py --record [--mutations N]
 
-With --expected it runs only the port, and compares a digest of each run with the one
-recorded in pasthon/tests/expected.txt.gz (by --record, when the port agreed with Nim).
-
-Without files it takes the projects in tests/files and some bigger generated ones. Each is
-also tried with bytes changed and cut short; the changes are the same on every run."""
-import argparse, collections, gzip, hashlib, concurrent.futures, pathlib, random, re, shutil, subprocess, sys, tempfile
-import xml.etree.ElementTree as ET
+It takes the projects in tests/files and some bigger generated ones, and each also with
+bytes changed and cut short; the changes are the same on every run. The recording was
+made when this agreed with the Nim version of batchpad on every run, apart from the
+differences listed in `accepted` in this file's history (2026-12-17). After a change in
+output, check it and record again."""
+import argparse, concurrent.futures, gzip, hashlib, pathlib, random, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CTM_SETTINGS = [
@@ -396,9 +396,10 @@ def import_jobs(rnd, folder):
         yield ["import", "-o", "out.bin", *args]
 
 
-# A damaged file can make Nim set aside 770 MB, and several at once once filled the memory of
-# the machine, so that the kernel stopped other programs. Both versions get no more than this.
+# A damaged file once made the Nim version set aside 770 MB, and several at once filled the
+# memory of the machine, so that the kernel stopped other programs. Each run gets no more than this.
 MEMORY = 300 * 1024 * 1024
+EXPECTED = ROOT / "pasthon/tests/expected.txt.gz"
 WORKERS = 4
 
 
@@ -416,69 +417,6 @@ def run(program, args, memory=MEMORY):
     return r.returncode, r.stdout, r.stderr, files
 
 
-# Nim counts the copies of chars made while reading, the port only the file's chars. The
-# same mistake lets some numbers through in Nim, which then crashes.
-CELL_ERROR = re.compile(rb"(a tile cell uses char \d+ but there are) \d+( at offset \d+)")
-
-
-# What is wrong in broken JSON, XML or compressed data is said by each language's library.
-LIBRARY_ERROR = re.compile(rb"(not a Spritemate project: |not a Petmate workspace: |not a Tiled map: |not valid JSON: |"
-                           rb"not valid XML: |the PNG's image data: |bad base64: ).*")
-
-
-ZLIB_ERROR = re.compile(rb"(the PNG's image data|layer [^:]*): (incorrect |invalid |unknown compression |the compressed data ends early|"
-                        rb"there is data after the end|the data decompresses to more)")
-
-
-STRICT_ERROR = re.compile(rb": (not a Tiled map: |not a Spritemate project: |not a Petmate workspace: )")
-
-
-def xml_tree(data):
-    """`data` as nested tuples when it is XML, without the order of attributes."""
-    def tree(e):
-        return e.tag, sorted(e.attrib.items()), (e.text or "").strip(), [tree(c) for c in e]
-    if not data.startswith(b"<?xml"):
-        return data
-    try:
-        return tree(ET.fromstring(data))
-    except ET.ParseError:
-        return data
-
-
-def shown(message):
-    """`message` with each stretch of bytes that isn't UTF-8 as one mark: Nim gives the bytes as they are."""
-    return re.sub("\ufffd+", "\ufffd", message.decode(errors="replace"))
-
-
-def accepted(args, nim, pst):
-    """Why a difference is all right, or None."""
-    if LIBRARY_ERROR.search(nim[2]) and nim[:2] == pst[:2] and nim[3] == pst[3] \
-            and LIBRARY_ERROR.sub(rb"\1", nim[2]) == LIBRARY_ERROR.sub(rb"\1", pst[2]):
-        return "a library's own words in a message"
-    # Only for the copies made here: the files of the repository must give the same.
-    if ZLIB_ERROR.search(pst[2]) and pst[0] == 1 and str(ROOT) not in args[-1] + args[-2]:
-        return "zlib refuses damaged data that Nim reads on"
-    if STRICT_ERROR.search(pst[2]) and pst[0] == 1 and str(ROOT) not in args[-1] + args[-2] and nim[0] < 3:
-        return "the port's XML or JSON reader refuses damaged text"
-    if b"not a Tiled map: unknown_xml_doc" in nim[2] and str(ROOT) not in args[-1] + args[-2]:
-        return "Nim's XML reader refuses a damaged declaration"
-    # `map:ground-lo` in asm and c: Nim looks for the layer `ground-lo`, the port writes both halves.
-    if b"has no tile layer ground-lo" in nim[2] and "map:ground-lo" in args and pst[0] == 0:
-        return "Nim can't write map:LAYER-lo as source"
-    if nim[0] == pst[0] and nim[2] == pst[2] and xml_tree(nim[1]) == xml_tree(pst[1]) \
-            and {n: xml_tree(d) for n, d in nim[3].items()} == {n: xml_tree(d) for n, d in pst[3].items()}:
-        return "the same XML with its attributes in another order"
-    if b"out of memory" in nim[2] and pst[0] == 1 and pst[2].startswith(b"batchpad: "):
-        return "Nim ran out of memory, the port gave an error"
-    if b"unhandled exception" in nim[2] and pst[0] == 1 and pst[2].startswith(b"batchpad: "):
-        return "Nim crashed, the port gave an error"
-    if nim[:2] == pst[:2] and nim[3] == pst[3] and shown(nim[2]) == shown(pst[2]):
-        return "a name that isn't UTF-8, shown in a message"
-    if CELL_ERROR.sub(rb"\1\2", nim[2]) == CELL_ERROR.sub(rb"\1\2", pst[2]) and nim[:2] == pst[:2]:
-        return "Nim counted char copies in a message"
-    return None
-
-
 def digest(result, tmp):
     """A short digest of a run, without the folders that change from run to run."""
     h = hashlib.sha256()
@@ -490,10 +428,10 @@ def digest(result, tmp):
 
 
 def check_recorded(o, todo, tmp):
-    """Runs the port only, and compares with (or with --record, writes) the recorded digests."""
-    path = pathlib.Path(o.expected)
+    """Compares the runs with (or with --record, writes) the recorded digests."""
+    path = EXPECTED
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-        digests = list(pool.map(lambda a: digest(run(o.pst, a, o.pst_memory * 2**20), tmp), todo))
+        digests = list(pool.map(lambda a: digest(run(o.pst, a, o.memory * 2**20), tmp), todo))
     if o.record:
         text = f"mutations {o.mutations}\n" + "".join(d + "\n" for d in digests)
         path.write_bytes(gzip.compress(text.encode(), mtime=0))
@@ -506,10 +444,10 @@ def check_recorded(o, todo, tmp):
         return 1
     different = [i for i, (d, e) in enumerate(zip(digests, expected)) if d != e]
     for i in different[:15]:
-        code, out, err, files = run(o.pst, todo[i], o.pst_memory * 2**20)
+        code, out, err, files = run(o.pst, todo[i], o.memory * 2**20)
         sizes = ", ".join(f"{k} {len(v)}" for k, v in files.items())
         print(" ".join(todo[i]))
-        print(f"  pst: exit {code}, {len(out)} bytes, files [{sizes}], {err.decode(errors='replace').strip()[:250]}")
+        print(f"  exit {code}, {len(out)} bytes, files [{sizes}], {err.decode(errors='replace').strip()[:250]}")
     print(f"{len(todo)} runs, {len(different)} different from the recorded output")
     return 1 if different else 0
 
@@ -528,38 +466,32 @@ def changed(rnd, data, n, keep):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--nim", default=str(ROOT / "bin/batchpad"))
-    ap.add_argument("--pst", default=str(ROOT / "bin/batchpad-pst"))
-    ap.add_argument("--only", default="", help="only command lines that hold this text")
-    ap.add_argument("--mutations", type=int, default=12, help="changed copies per file")
-    ap.add_argument("--pst-memory", type=int, default=MEMORY // 2**20,
-                    help="MB the port may use, 0 for no limit (Wine, for a Windows build, needs more)")
-    ap.add_argument("--expected", nargs="?", const=str(ROOT / "pasthon/tests/expected.txt.gz"),
-                    help="compare the port with recorded digests instead of with Nim")
-    ap.add_argument("--record", action="store_true", help="with --expected: record the port's output")
-    ap.add_argument("files", nargs="*", type=pathlib.Path)
+    ap.add_argument("--pst", default=str(ROOT / "bin/batchpad-pst"), help="the batchpad to run")
+    ap.add_argument("--memory", type=int, default=MEMORY // 2**20,
+                    help="MB each run may use, 0 for no limit (Wine, for a Windows build, needs more)")
+    ap.add_argument("--record", action="store_true", help="record the output instead of comparing")
+    ap.add_argument("--mutations", type=int, default=4, help="with --record: changed copies per file")
     o = ap.parse_args()
     # Each run starts in a folder of its own.
-    o.nim, o.pst = (str(pathlib.Path(x).resolve()) if "/" in x else x for x in (o.nim, o.pst))
-    if o.expected and not o.record:
+    o.pst = str(pathlib.Path(o.pst).resolve()) if "/" in o.pst else o.pst
+    if not o.record:
         # as many changed copies as when the output was recorded
-        o.mutations = int(gzip.decompress(pathlib.Path(o.expected).read_bytes()).split(maxsplit=2)[1])
+        o.mutations = int(gzip.decompress(EXPECTED.read_bytes()).split(maxsplit=2)[1])
     rnd = random.Random(1)
     with tempfile.TemporaryDirectory() as tmp:
         folder = pathlib.Path(tmp) / "generated"
         folder.mkdir()
-        files = [f.resolve() for f in o.files]
+        files = []
         todo = []
-        if not files:
-            for pattern in ("ctm*/*.ctm", "spd*/*.spd", "spr/*.spr", "ctt*/*.ctt", "tmd/*.tmd", "spm/*.spm",
-                            "petmate/*.petmate", "seuck/*.[ABP]*", "png/*.png", "bmp/*.bmp", "tiled/*.tmx", "tiled/*.json", "tiled/*/*.tm?",
-                            "tiled/*/*/*.tm?", "tiled/*/*/*.json"):
-                files += sorted((ROOT / "tests/files").glob(pattern))
-            files += generated(rnd, folder)
-            todo += import_jobs(rnd, folder)
-            games = list(seuck_game(rnd, folder))
-            files += games
-            todo += inject_jobs(games)
+        for pattern in ("ctm*/*.ctm", "spd*/*.spd", "spr/*.spr", "ctt*/*.ctt", "tmd/*.tmd", "spm/*.spm",
+                        "petmate/*.petmate", "seuck/*.[ABP]*", "png/*.png", "bmp/*.bmp", "tiled/*.tmx", "tiled/*.json", "tiled/*/*.tm?",
+                        "tiled/*/*/*.tm?", "tiled/*/*/*.json"):
+            files += sorted((ROOT / "tests/files").glob(pattern))
+        files += generated(rnd, folder)
+        todo += import_jobs(rnd, folder)
+        games = list(seuck_game(rnd, folder))
+        files += games
+        todo += inject_jobs(games)
         tiled = ROOT / "tests/files/tiled"
         shutil.copytree(tiled, pathlib.Path(tmp) / "tiled")
         for f in files:
@@ -570,37 +502,7 @@ def main():
                 p = where / f"{f.parent.name}-{f.stem}-{n}{f.suffix}"
                 p.write_bytes(changed(rnd, f.read_bytes(), n, 3))
                 todo += jobs(p, False)
-        todo = [a for a in todo if o.only in " ".join(a)]
-        if o.expected:
-            if o.only or o.files:
-                sys.exit("--expected runs every file, without --only")
-            sys.exit(check_recorded(o, todo, tmp))
-        counts = collections.Counter()
-        different = []
-        with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-            for args, nim, pst in pool.map(lambda a: (a, run(o.nim, a), run(o.pst, a, o.pst_memory * 2**20)), todo):
-                counts[f"exit {nim[0]}"] += 1
-                if nim != pst:
-                    why = accepted(args, nim, pst)
-                    if why:
-                        counts[why] += 1
-                    else:
-                        different.append((args, nim, pst))
-        shown = set()
-        for args, nim, pst in different:
-            # one example of each kind of difference
-            kind = (args[0], nim[0], pst[0], re.sub(rb"\S*/\S*|\d+", b"", nim[2] + pst[2])[:120])
-            if kind in shown or len(shown) >= 15:
-                continue
-            shown.add(kind)
-            print(" ".join(args))
-            for name, (code, out, err, files) in (("nim", nim), ("pst", pst)):
-                sizes = ", ".join(f"{k} {len(v)}" for k, v in files.items())
-                print(f"  {name}: exit {code}, {len(out)} bytes, files [{sizes}], "
-                      f"{err.decode(errors='replace').strip()[:250]}")
-        print(f"{len(todo)} runs ({', '.join(f'{k}: {v}' for k, v in sorted(counts.items()))}), "
-              f"{len(different)} different")
-        sys.exit(1 if different else 0)
+        sys.exit(check_recorded(o, todo, tmp))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ not a file saved by Tiled.
 template-local GID translation when the template's external tileset is second
 in the map, including relative paths, flip flags, explicit GID overrides and an
 unmatched-tileset error. The actual Tiled-saved map in `software/Tiled/` is also
-checked directly by `tests/ttiled.nim`.
+checked directly by `pasthon/tests/TiledTest.pst`.
 
 | File | Holds |
 | --- | --- |

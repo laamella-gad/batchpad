@@ -1,9 +1,9 @@
 # Command line (#55)
 
-How batchpad is meant to be called. `src/batchpad/cli.nim` has every
-command and option below, parsed with argparse; `info`, `convert`, `bin`, `asm` and `import` work, the others
+How batchpad is meant to be called. `pasthon/CommandLine.pst` and `pasthon/Cli.pst` have every
+command and option below; `info`, `convert`, `bin`, `asm` and `import` work, the others
 say which issue they wait for. Raw binary layouts are in
-`src/batchpad/rawbin.nim`, assembler source in `src/batchpad/asmout.nim`. This is the design the exports
+`pasthon/RawBin.pst`, assembler source in `pasthon/AsmOut.pst`. This is the design the exports
 (#41-#54, #56, #57) are written against. Decided
 2026-10-19; the choices are listed at the end.
 
@@ -431,7 +431,7 @@ batchpad import -o ships.spd sprites=ships.bin --sprite-attribs seuck
 
 The output kind comes from `-o`'s extension (or `--to`: `ctm1` to `ctm9`,
 `spd0`, `spd1`, `spd2`, `spd3`, `spd4`, `spd5`). Parts are the ones `bin` writes, as far as CharPad and
-SpritePad import them (`src/batchpad/rawimport.nim`):
+SpritePad import them (`pasthon/RawImport.pst`):
 
 - CharPad: `chars` (required), `char-attribs`, `char-attribs-l2`, `tiles`,
   `tile-attribs`, `tile-attribs-l2`, `tile-tags`, `map`; `tiles` and `map` as

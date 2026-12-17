@@ -2,7 +2,7 @@
 
 Made by us from the V7 files of the same name in `tests/files/ctm7/` (read by a
 throwaway script and written out in the V5 layout of `docs/charpad.md`), apart
-from `mctext_expanded.ctm`. `tests/tctm.nim` checks that they read back as the V7
+from `mctext_expanded.ctm`. `pasthon/tests/CtmTest.pst` checks that they read back as the V7
 projects, without tile tags and names and without $d024. See
 `tests/files/ctm7/README.md` for what they hold.
 

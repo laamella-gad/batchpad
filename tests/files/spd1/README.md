@@ -1,6 +1,6 @@
 # SPD V1 test files
 
-Made by us, byte by byte from the V1 layout in `docs/spritepad.md`; `tests/tspd.nim`
+Made by us, byte by byte from the V1 layout in `docs/spritepad.md`; `pasthon/tests/SpdTest.pst`
 checks that they read back as described here. V1 is what SpritePad 2.0 Beta 1
 saves, the first free SpritePad with the `SPD` header.
 

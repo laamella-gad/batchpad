@@ -2,7 +2,7 @@
 
 Made by us from the V9 files of the same name in `tests/files/ctm9/`: the 19 byte
 V9 header is cut to the 14 byte V8 header (the flexi-grid and the key map are
-gone, the rest is the same), the blocks are kept as they are. `tests/tctm.nim`
+gone, the rest is the same), the blocks are kept as they are. `pasthon/tests/CtmTest.pst`
 checks that they read back as the V9 projects, without flexi-grid and key map. See
 `tests/files/ctm9/README.md` for what they hold.
 

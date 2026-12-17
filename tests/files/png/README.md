@@ -2,7 +2,7 @@
 
 Made by us: `tests/files/bmp/mc24.bmp` and `hires1.bmp` (previews of our own
 test projects) saved as PNG by ImageMagick 6.9.12 (`convert`), so the reader is
-checked against a writer that isn't ours. `tests/tpicture.nim` checks each reads
+checked against a writer that isn't ours. `pasthon/tests/PictureTest.pst` checks each reads
 back as the preview.
 
 | File | PNG kind | Made with |

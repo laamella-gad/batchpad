@@ -10,4 +10,4 @@ Made by hand for batchpad; SEUCK itself was not used on them.
 | `sprites.P00` | `sprites.A` in a PC64 `.P00` container: the 26 byte header (`C64File`, `$00`, the name `SPRITES.A` padded with spaces to 16 bytes, two `$00`), then the file |
 | `background.P00` | `background.B` the same way, named `BACKGRND.B` |
 
-The "save all data" `.I` file is too big to keep here (63228 bytes); `tests/tseuck.nim` and `tests/tcli.nim` build one from known bytes.
+The "save all data" `.I` file is too big to keep here (63228 bytes); `pasthon/tests/SeuckTest.pst` and `pasthon/tests/CliTest.pst` build one from known bytes.

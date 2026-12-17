@@ -1,6 +1,6 @@
 # CTM V7 test files
 
-Made by us, byte by byte from the V7 layout in `docs/charpad.md`; `tests/tctm.nim`
+Made by us, byte by byte from the V7 layout in `docs/charpad.md`; `pasthon/tests/CtmTest.pst`
 checks that they read back as described here. V7 is what CharPad Free 2.86
 saves.
 

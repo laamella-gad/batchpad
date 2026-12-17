@@ -1,6 +1,6 @@
 # SPD V5 test files
 
-Made by us, byte by byte from the V5 layout in `docs/spritepad.md`; `tests/tspd.nim`
+Made by us, byte by byte from the V5 layout in `docs/spritepad.md`; `pasthon/tests/SpdTest.pst`
 checks that they read back as described here. V5 is what SpritePad C64 Pro
 saves.
 

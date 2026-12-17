@@ -353,7 +353,7 @@ those of CTM V8 and V9; the header and colours differ:
 
 - Colours are TED colours, 7 bits: luma (bits 4-6) times 16 plus chroma (bits
   0-3). The palette has 16 chromas of 8 lumas; black stays black at every luma
-  (120 different colours). `src/batchpad/ctt.nim` holds VICE 3.9's internal TED palette (xplus4, default colour controls, read off a screenshot with the render filter off), not CharPad C16's own (see `docs/palettes/`).
+  (120 different colours). `pasthon/Palettes.pst` (`tedPalette`) holds VICE 3.9's internal TED palette (xplus4, default colour controls, read off a screenshot with the render filter off), not CharPad C16's own (see `docs/palettes/`).
 - The project colours are two bytes in every mode. Text modes use the first;
   the second is unused but samples keep a value in it, so we keep it (in
   `colours[1]`) to write files back as read. Bitmap modes use both.
@@ -374,7 +374,7 @@ those of CTM V8 and V9; the header and colours differ:
   and changes the file name to `.ctm`; in per-project multicolour bitmap it
   moves chip colour 1 to the colour RAM colour. CharPad C16 has a C64 to C16
   converter of its own, using the VICE palettes (dev log, 3.5 and later).
-- What we do: `ctt.nim` reads and writes V8 and V9 (all 807 samples read and
+- What we do: `pasthon/Ctt.pst` reads and writes V8 and V9 (all 807 samples read and
   write back byte for byte; V8 has no sample, so it follows the spec) and keeps
   the TED colours (`Project.ted`). `convert` to `ctm` maps them to the nearest
   VICE colour as above; `convert` from a CTM to `ctt` maps back (multicolour
@@ -394,7 +394,7 @@ those of CTM V8 and V9; the header and colours differ:
 Tilemedo (Phil / Retroleum, freeware, Windows; `software/tilemedo.zip` holds
 version 1.10, its help `tilemedo.html` with the format, and two example
 projects) is a 4 x 4 tile map editor for C64 text modes. batchpad reads and
-writes its projects as CharPad projects (#80): `src/batchpad/tmd.nim`.
+writes its projects as CharPad projects (#80): `pasthon/Tmd.pst`.
 
 All numbers little-endian:
 

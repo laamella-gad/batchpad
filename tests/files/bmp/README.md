@@ -2,7 +2,7 @@
 
 Made by us: `batchpad png` previews of our own test projects, saved as BMP by
 ImageMagick 6.9.12 (`convert`), so the reader is checked against a writer that
-isn't ours. `tests/tpicture.nim` checks each reads back as the preview.
+isn't ours. `pasthon/tests/PictureTest.pst` checks each reads back as the preview.
 
 | File | From | BMP kind |
 | --- | --- | --- |

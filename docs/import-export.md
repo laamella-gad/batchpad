@@ -479,7 +479,7 @@ on disk their names are 16 characters ending in `.A` to `.G`.
   $d021 to `$0b`, $d022 to `$00`, $d023 to `$01` and the char colour to `$0d`.
   Pro has no sideways option.
 
-batchpad (`src/batchpad/seuck.nim`, #56, #57) follows Pro 3.88's loader and
+batchpad (`pasthon/Seuck.pst`, #56, #57) follows Pro 3.88's loader and
 saver, read from the decompiled code (`CPV_FileIO_SEUCK`): the loader only
 checks that the file is 9596 bytes, not the signature; it reads the file's map
 rows into the project's rows 511 down to 0, masks the 128 tile colours with

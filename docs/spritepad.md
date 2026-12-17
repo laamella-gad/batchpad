@@ -340,7 +340,7 @@ at in the program itself. It saves JSON:
 - Spritemate itself saves `.spd` too (the new format as SPD V1, version byte
   `1`, and the 1.8 headerless one) and loads `.spd`, `.spr` and `.spm`.
 
-We read and write it as a sprite project (`src/batchpad/spm.nim`, `tests/tspm.nim`):
+We read and write it as a sprite project (`pasthon/Spm.pst`, `pasthon/tests/SpmTest.pst`):
 `convert in.spm out.spd`, `convert in.spd out.spm`. The version of a project read
 from it is -2.
 

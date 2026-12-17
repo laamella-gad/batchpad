@@ -1,7 +1,7 @@
 # Spritemate `.spm` test files
 
 Made by us with `batchpad convert` from `tests/files/spd5/sprites.spd` (see
-`tests/files/spd5/README.md` for the sprites), then checked by `tests/tspm.nim`.
+`tests/files/spd5/README.md` for the sprites), then checked by `pasthon/tests/SpmTest.pst`.
 
 - `sprites.spm`: all 6 sprites, in the layout of the current Spritemate (pens as
   numbers, `colors` keyed `0`, `2`, `3`).

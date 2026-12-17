@@ -6,7 +6,7 @@ internal palettes with VICE's default colour controls, read off a screenshot
 of `x64sc` and `xplus4` with the render filter off (`-VICIIfilter 0`,
 `-TEDfilter 0`).
 
-- `c64-vice.png`: the 16 C64 colours (`vice` in `src/batchpad/image.nim`).
-- `ted-vice.png`: the 128 TED colours (`tedRgb` in `src/batchpad/ctt.nim`);
+- `c64-vice.png`: the 16 C64 colours (`Vice` in `pasthon/Palettes.pst`).
+- `ted-vice.png`: the 128 TED colours (`tedPalette` in `pasthon/Palettes.pst`);
   chroma 0-F across, luma 0-7 down, the colour number is `luma * 16 + chroma`.
   Chroma 0 is black at every luma.

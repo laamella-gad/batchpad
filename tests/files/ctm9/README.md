@@ -1,6 +1,6 @@
 # CTM V9 test files
 
-Made by us, byte by byte from the V9 layout in `docs/charpad.md`; `tests/tctm.nim`
+Made by us, byte by byte from the V9 layout in `docs/charpad.md`; `pasthon/tests/CtmTest.pst`
 checks that they read back as described here.
 
 The first five share the same 6 chars, each with its char number as material
@@ -37,7 +37,7 @@ The header always holds the project colours: the char colour (colour RAM),
 then screen low and high for bitmap modes. CharPad only uses them when
 colouring is per project. In the other files they can't be seen in CharPad at
 all (its Colours box shows the selected tile's or char's colours instead), so
-only `tests/tctm.nim` checks them.
+only `pasthon/tests/CtmTest.pst` checks them.
 
 | File | Display mode | Colouring | $d021-$d024 (just $d021 if one) | Project colours | Per tile / per char |
 | --- | --- | --- | --- | --- | --- |

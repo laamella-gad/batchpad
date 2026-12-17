@@ -21,7 +21,7 @@ empty cells, horizontal and combined horizontal/vertical flips, and a rectangle
 of type `enemy` with an `hp` string of `3`. Tiled collapsed two references to
 the same external tileset when it reopened the original; batchpad now exports
 the same local tile numbers. Fixtures and regression tests are in
-`tests/files/tiled/tiled-1.12.2/` and `tests/ttiled.nim`.
+`tests/files/tiled/tiled-1.12.2/` and `pasthon/tests/TiledTest.pst`.
 
 The same map was later saved in Tiled with two instances of a tile-object
 template: one inherits integer `hp=3`, the other overrides it to `5`. The
@@ -40,7 +40,7 @@ matching the template's TSX path (relative to the template) with the map's
 TSX path (relative to the map). Inherited flip bits and explicit object GIDs
 are preserved. TMX and JSON template cases, conversions, and a missing-match
 error are covered by `tests/files/tiled/tiled-1.12.2/template-second-tileset/`
-and `tests/ttiled.nim`.
+and `pasthon/tests/TiledTest.pst`.
 
 Tiled 1.12.2's rasterizer also rendered three CharPad-to-Tiled exports (with
 tiles, without tiles, and ECM) pixel-for-pixel like batchpad's previews; their
@@ -64,9 +64,7 @@ Tiled map with a tileset image from one (see Conversion).
 
 - Orthogonal maps, finite or infinite. Other orientations are an error.
 - Tile layers, with data as CSV, uncompressed base64, or (JSON) a plain array.
-  zlib and gzip compressed base64 layers are inflated (`inflate.nim`, our own,
-  checked against Python's zlib; the checksums are not verified; the Pasthon port
-  uses zlib itself, which refuses a layer with a wrong checksum). zstd layers are an
+  zlib and gzip compressed base64 layers are inflated (Pasthon's `Zlib`, which refuses a layer with a wrong checksum). zstd layers are an
   error that says to switch the compression or the format to CSV in Tiled
   (Map Properties).
 - Infinite maps (`<chunk>`s) are flattened to the bounding box of their chunks;
