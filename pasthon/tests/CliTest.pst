@@ -709,6 +709,9 @@ test "gif"
     assert code(t, ["gif", src, "--anim", "0", "--tile-anim", "0"]) = 2
     assert code(t, ["gif", src, "--anim", "x"]) = 2
     assert code(t, ["gif", src, "--anim", "0", "--tick", "0"]) = 2
+    { `toGif` takes any scale: only these keep it to 1-64. }
+    assert code(t, ["gif", src, "--anim", "0", "--scale", "0"]) = 2
+    assert code(t, ["gif", src, "--anim", "0", "--scale", "65"]) = 2
     assert code(t, ["gif", src, "--anim", "99"]) = 1
     assert code(t, ["gif", input("ctm9/mctext_pertile.ctm"), "--anim", "0"]) = 1
 
