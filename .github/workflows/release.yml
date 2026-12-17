@@ -29,6 +29,7 @@ jobs:
         run: turbo_pasthon/build/pst test pasthon/tests
       - name: Build
         run: |
+          mkdir -p bin
           turbo_pasthon/build/pst release pasthon/Batchpad.pst -o bin/batchpad
           turbo_pasthon/build/pst release pasthon/Batchpad.pst --target windows -o bin/batchpad.exe
       - name: Compare with the recorded output
