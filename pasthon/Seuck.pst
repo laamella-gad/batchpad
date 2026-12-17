@@ -306,6 +306,10 @@ export function injectSeuck(
     let size := length(original)
     if size <> SeuckISize then
         return Err(wrongSize("\"save all data\" file", size, expected: SeuckISize))
+    if sprites is Some(a) and length(a) <> SeuckASize then
+        return Err(wrongSize("sprite file", length(a), expected: SeuckASize))
+    if background is Some(b) and length(b) <> SeuckBSize then
+        return Err(wrongSize("background", length(b), expected: SeuckBSize))
     var body := original
     if sprites is Some(a) then
         copyTo(var body, SpritesAt, SpritesAt + SpriteCount * 64, source: a, at: 2)

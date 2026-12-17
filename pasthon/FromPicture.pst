@@ -594,6 +594,11 @@ export function spritesFromPicture(
     palette: Palette,
 ): SpriteProject
     var p := base
+    p.sprites := []
+    p.tileSystem := false
+    p.tiles := []
+    p.spriteAnims := []
+    p.tileAnims := []
     let sharedCount := if multicolour then 3 else 1
     let given := for i := 0 to sharedCount - 1 do base.colours[i]
     let shared := sharedColours(image, given, fixed)

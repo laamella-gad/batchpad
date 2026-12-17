@@ -1,0 +1,233 @@
+unit PictureTest
+
+{ Tests of `FromPicture`: reading BMP and PNG pictures, and turning them into chars, tiles
+  and sprites. Ported from tests/tpicture.nim. `pst test pasthon/tests` runs them in this
+  folder. }
+
+uses (
+    Ctm from "..", FromPicture from "..", Image from "..", InOut from "..", Palettes from "..", Preview from "..",
+    Spd from "..", Strings
+)
+
+function fileBytes(name: String): List[Byte]
+    return readWhole("../../tests/files/{name}").get()
+
+function bmp(name: String): Picture
+    return quantised(parseBmp(fileBytes("bmp/{name}")).get(), Vice).get()
+
+function mostUsedColour(image: Picture): Byte
+    var counts := for i := 0 to 15 do 0
+    for p in image.pixels do
+        inc(var counts[Integer(p)])
+    var best := 0
+    for c := 1 to 15 do
+        if counts[c] > counts[best] then
+            best := c
+    return Byte(best)
+
+function le16(v: Integer): List[Byte]
+    return [Byte(v and $FF), Byte((v shr 8) and $FF)]
+
+function le32(v: Integer): List[Byte]
+    return concat(le16(v and $FFFF), le16((v shr 16) and $FFFF))
+
+function joined(parts: List[List[Byte]]): List[Byte]
+    var data: List[Byte] := []
+    for part in parts do
+        append(var data, part)
+    return data
+
+{ A BMP with a 40 byte header; `extra` goes between header and palette. }
+function windows(
+    w,
+    h,
+    bpp,
+    compression: Integer,
+    extra: List[Byte],
+    palette: List[Byte],
+    pixels: List[Byte],
+): List[Byte]
+    let offset := 14 + 40 + length(extra) + length(palette)
+    return joined([
+        bytes("BM"), le32(offset + length(pixels)), le32(0), le32(offset), le32(40), le32(w), le32(h), le16(1),
+        le16(bpp), le32(compression), le32(length(pixels)), le32(0), le32(0), le32(0), le32(0), extra, palette, pixels,
+    ])
+
+function ctmPreview(name: String): Picture
+    return preview(parseCtm(fileBytes("ctm9/{name}.ctm")).get(), "map", 0).get()
+
+{ The map of the hires test file in black and white. }
+function hiresPreview(): Picture
+    var hires := ctmPreview("hirestext_perchar_notiles")
+    for i := 0 to length(hires.pixels) - 1 do
+        hires.pixels[i] := min(hires.pixels[i], 1)
+    return hires
+
+function spritesPreview(): Picture
+    return preview(parseSpd(fileBytes("spd5/sprites.spd")).get(), "sprites", 3).get()
+
+function c555(r, g, b: Integer): List[Byte]
+    return le16(((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3))
+
+function c565(r, g, b: Integer): List[Byte]
+    return le16(((r shr 3) shl 11) or ((g shr 2) shl 5) or (b shr 3))
+
+{ ------------------------------------------------------------------------ BMP }
+
+test "pictures saved by ImageMagick 6.9"
+    let mc := ctmPreview("mctext_pertile")
+    for name in ["mc4.bmp", "mc24.bmp", "mc32.bmp", "mcos2.bmp"] do
+        assert bmp(name) = mc, name
+    { in black and white }
+    assert bmp("hires1.bmp") = hiresPreview()
+    assert bmp("sprites.bmp") = spritesPreview()
+
+test "PNGs saved by ImageMagick 6.9"
+    let mc := ctmPreview("mctext_pertile")
+    for name in ["mc4.png", "mc8.png", "mc24.png", "mc32.png", "mc48.png", "mcinter.png"] do
+        assert quantised(parsePicture(fileBytes("png/{name}")).get(), Vice) = Ok(mc), name
+    assert quantised(parsePng(fileBytes("png/hires1.png")).get(), Vice) = Ok(hiresPreview())
+    { and what we write }
+    assert quantised(parsePicture(toPng(mc, Vice, scale: 2)).get(), Vice, scale: 2) = Ok(mc)
+    assert quantised(parsePicture(toBmp(mc, Vice)).get(), Vice) = Ok(mc)
+
+test "PNG refusals"
+    let good := fileBytes("png/mc24.png")
+    assert parsePng(bytes("GIF89a")).isErr()
+    assert parsePicture(bytes("GIF89a")).isErr()
+    { ends early }
+    assert parsePng(for i := 0 to 39 do good[i]).isErr()
+    { colour type 5 }
+    var bad := good
+    bad[8 + 8 + 9] := 5
+    assert parsePng(bad).isErr()
+    { 3 bits }
+    bad := good
+    bad[8 + 8 + 8] := 3
+    assert parsePng(bad).isErr()
+
+test "what we write reads back"
+    let mc := ctmPreview("mctext_pertile")
+    assert quantised(parseBmp(toBmp(mc, Vice)).get(), Vice) = Ok(mc)
+    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).get(), Vice, scale: 3) = Ok(mc)
+    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).get(), Vice, scale: 5).isErr()
+
+test "8 and 16 bits, top row first"
+    { 2 x 2: red, white / black, cyan; 8 bit rows padded to 4 bytes }
+    let pal: List[Byte] := [$58, $3C, $AF, 0, $FF, $FF, $FF, 0, 0, 0, 0, 0, $D6, $F3, $7E, 0]
+    let eight := windows(2, h: 2, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [2, 3, 0, 0, 0, 1, 0, 0])
+    let want := Picture(width: 2, height: 2, pixels: [2, 1, 0, 3])
+    assert quantised(parseBmp(eight).get(), Vice) = Ok(want)
+    { top-down: negative height }
+    let down := windows(
+        2,
+        h: (-2) and $FFFFFFFF,
+        bpp: 8,
+        compression: 0,
+        extra: [],
+        palette: pal,
+        pixels: [0, 1, 0, 0, 2, 3, 0, 0],
+    )
+    assert quantised(parseBmp(down).get(), Vice) = Ok(want)
+    { 16 bit 5-5-5, and 5-6-5 with bit fields }
+    let s555 := windows(
+        2,
+        h: 2,
+        bpp: 16,
+        compression: 0,
+        extra: [],
+        palette: [],
+        pixels: joined([c555(0, 0, 0), c555($7E, $F3, $D6), c555($AF, $3C, $58), c555(255, 255, 255)]),
+    )
+    assert quantised(parseBmp(s555).get(), Vice) = Ok(want)
+    let s565 := windows(
+        2,
+        h: 2,
+        bpp: 16,
+        compression: 3,
+        extra: joined([le32($F800), le32($07E0), le32($001F)]),
+        palette: [],
+        pixels: joined([c565(0, 0, 0), c565($7E, $F3, $D6), c565($AF, $3C, $58), c565(255, 255, 255)]),
+    )
+    assert quantised(parseBmp(s565).get(), Vice) = Ok(want)
+
+test "refusals"
+    let pal: List[Byte] := [0, 0, 0, 0, $FF, $FF, $FF, 0]
+    assert parseBmp(bytes("GIF89a")).isErr()
+    { RLE }
+    assert parseBmp(windows(2, h: 2, bpp: 8, compression: 1, extra: [], palette: pal, pixels: [0, 0, 0, 0])).isErr()
+    { short }
+    assert parseBmp(windows(2, h: 2, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [0, 0])).isErr()
+    { colour 5 }
+    assert parseBmp(windows(2, h: 1, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [5, 0, 0, 0])).isErr()
+    { 2 bits }
+    assert parseBmp(windows(2, h: 1, bpp: 2, compression: 0, extra: [], palette: pal, pixels: [0, 0, 0, 0])).isErr()
+
+{ ------------------------------------------------------------ pictures to projects }
+
+test "hires chars come back as they were"
+    let p := parseCtm(fileBytes("ctm9/hirestext_perchar_notiles.ctm")).get()
+    let image := preview(p, "map", 0).get()
+    let base := Project(version: 9, displayMode: DisplayMode.HiresText)
+    let q := charsFromPicture(image, base, [false, false, false], Vice).get()
+    assert q.colouring = ColouringMethod.PerChar and not q.tileSystem
+    assert q.mapWidth = p.mapWidth and q.mapHeight = p.mapHeight
+    assert preview(q, "map", 0) = Ok(image)
+    assert length(q.chars) <= length(p.chars)
+
+test "multicolour chars: the shared colours are the most used"
+    let p := parseCtm(fileBytes("ctm9/mctext_pertile.ctm")).get()
+    let image := preview(p, "map", 0).get()
+    var base := Project(version: 9, displayMode: DisplayMode.MulticolourText)
+    { with the project's own shared colours it comes back as it was }
+    base.chipColours := p.chipColours
+    let q := charsFromPicture(image, base, [true, true, true], Vice).get()
+    assert preview(q, "map", 0) = Ok(image)
+    { picked: background first }
+    let picked := charsFromPicture(image, base, [false, false, false], Vice).get()
+    assert picked.chipColours[0] = mostUsedColour(image)
+    { a given colour stays }
+    base.chipColours[0] := 2
+    let r := charsFromPicture(image, base, [true, false, false], Vice).get()
+    assert r.chipColours[0] = 2
+
+test "equal cells share a char, edges are padded"
+    { 3 x 2 cells, blue }
+    var image := newPicture(20, height: 9, fill: 6)
+    { one white pixel in cell 0 }
+    image.pixels[0] := 1
+    let base := Project(displayMode: DisplayMode.HiresText)
+    let q := charsFromPicture(image, base, [false, false, false], Vice).get()
+    assert q.chipColours[0] = 6 and q.mapWidth = 3 and q.mapHeight = 2
+    assert length(q.chars) = 2 and q.map = [0, 1, 1, 1, 1, 1]
+    assert q.chars[0].data[0] = $80 and q.chars[0].colours[0] = 1
+
+test "sprites, hires or multicolour each"
+    let p := parseSpd(fileBytes("spd5/sprites.spd")).get()
+    let image := preview(p, "sprites", 3).get()
+    let q := spritesFromPicture(image, p, [true, true, true], hires: true, multicolour: true, palette: Vice)
+    assert length(q.sprites) = length(p.sprites)
+    assert preview(q, "sprites", 3) = Ok(image)
+    for i := 0 to length(q.sprites) - 1 do
+        assert q.sprites[i].data = p.sprites[i].data, "sprite {i}"
+    let h := spritesFromPicture(image, p, [false, false, false], hires: true, multicolour: false, palette: Vice)
+    for s in h.sprites do
+        assert not isMulticolour(s)
+
+test "tiles from a tileset picture"
+    var image := newPicture(32, height: 8, fill: 0)
+    { chars 0 and 1 differ, 2 and 3 are equal to 1 }
+    image.pixels[0] := 1
+    let base := Project(displayMode: DisplayMode.HiresText)
+    let q := charsFromPicture(image, base, [false, false, false], Vice).get()
+    assert q.map = [0, 1, 1, 1]
+    let t := intoTiles(q, 2, height: 1).get()
+    assert t.tileSystem and t.tileWidth = 2 and t.tileHeight = 1
+    assert t.mapWidth = 2 and t.mapHeight = 1 and t.map = [0, 1]
+    assert length(t.tiles) = 2 and t.tiles[0].cells = [0, 1] and t.tiles[1].cells = [1, 1]
+    assert preview(t, "map", 0) = preview(q, "map", 0)
+    assert intoTiles(q, 3, height: 1).isErr()
+
+test "only text modes"
+    let base := Project(displayMode: DisplayMode.EcmText)
+    assert charsFromPicture(newPicture(8, height: 8, fill: 0), base, [false, false, false], Vice).isErr()
