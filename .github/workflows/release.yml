@@ -11,7 +11,7 @@ on:
 env:
   # The Turbo Pasthon commit the port is built with: newer than its latest release, whose
   # compiler lacks Path, Zlib in Pasthon and more. Move it on when the port needs to.
-  PASTHON_REF: d6c0c4068e1835d1c7f1c7a88cb2e4a7991b0308
+  PASTHON_REF: e706562156950c2a8268d9c868812acc6b6eb379
 
 jobs:
   build:

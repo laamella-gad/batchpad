@@ -353,7 +353,7 @@ export function parsePng(d: List[Byte]): Result[ColourPicture, String]
     let channels := try channelsOf(png)
     let bits := channels * png.depth
     let most := (png.width * bits div 8 + 2) * png.height * 2 + 1024
-    let inflated := decompress(png.data, ZlibFormat.Zlib, maxSize: most)
+    let inflated := decompress(png.data, ZlibFormat.Zlib, maxSize: Some(most))
     if inflated is Err(message) then
         return Err("the PNG's image data: {message}")
     var data := inflated.get()

@@ -154,7 +154,7 @@ function base64Cells(
         Err(message): return Err("{what}: bad base64: {message}")
     if compression <> "" then
         let format := if compression = "zlib" then ZlibFormat.Zlib else ZlibFormat.Gzip
-        case decompress(data, format, maxSize: max(1, count * 4)) of
+        case decompress(data, format, maxSize: Some(max(1, count * 4))) of
             Ok(plain): data := plain
             Err(message): return Err("{what}: {message}")
     if length(data) mod 4 <> 0 then

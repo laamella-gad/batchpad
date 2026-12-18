@@ -217,7 +217,7 @@ function onPath(name: String): Option[Path]
 
 procedure writeFile(dir: Path, name: String, content: String)
     var f := create(resolved(dir, rest: name)).get()
-    assert write(var f, bytes(content)).isOk()
+    assert write(f, bytes(content)).isOk()
     _ := close(f)
 
 function readFile(file: Path): List[Byte]
@@ -226,7 +226,7 @@ function readFile(file: Path): List[Byte]
 { Runs `program` with `args` in `dir`: whether it worked. What it wrote is shown if not. }
 function runs(tool: Path, args: List[String], dir: Path): Boolean
     let log := resolved(dir, rest: "log.txt")
-    let status := run(tool, args, output: Some(log), dir: Some(dir), timeout: 120000).get()
+    let status := run(tool, args, output: Some(log), dir: Some(dir), timeout: Some(120000)).get()
     if status <> 0 then
         writeln("{tool} {join(args, separator: " ")}: exit status {status}")
         writeln(fromBytes(readFile(log)))

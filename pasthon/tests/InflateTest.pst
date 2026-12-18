@@ -66,7 +66,7 @@ function original(): List[Byte]
     append(var data, bytes(repeated("hello hello hello ", 50)))
     return data
 
-function unzlib(data: List[Byte], maxSize: Integer := 0): Result[List[Byte], String]
+function unzlib(data: List[Byte], maxSize: Option[Integer] := None): Result[List[Byte], String]
     return decompress(data, ZlibFormat.Zlib, maxSize: maxSize)
 
 function ungzip(data: List[Byte]): Result[List[Byte], String]
@@ -87,7 +87,7 @@ test "bad data"
     assert unzlib([]).isErr()
     assert unzlib(bytes("xx not zlib at all")).isErr()
     assert unzlib(first(dynamicZ(), count: 41)).isErr()
-    assert unzlib(dynamicZ(), maxSize: 100).isErr()
+    assert unzlib(dynamicZ(), maxSize: Some(100)).isErr()
     assert ungzip(bytes("not gzip, not even close")).isErr()
 
 { ------------------------------------------------------- through the Tiled reader }
