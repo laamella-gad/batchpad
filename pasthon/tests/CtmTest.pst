@@ -143,7 +143,7 @@ function first(data: List[Byte], count: Integer): List[Byte]
 { The names of the .ctm files in tests/files/`folder`. }
 unsafe function ctmNames(folder: String): List[String]
     let names := listDir(path("../../tests/files/{folder}")).get()
-    return for n in names do if endsWith(n, suffix: ".ctm") then n else continue
+    return for n in names do if endsWith(n, suffix: ".ctm") then n
 
 { The V7 file `name` as the project a version without tile tags and names, and without
   $d024, holds. }

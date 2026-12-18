@@ -414,7 +414,7 @@ function fitV1(p: SpriteProject, var leftOut: List[String]): SpriteProject
     if length(p.tileAnims) > 0 then
         add(var leftOut, "the tile animations (V1 has none)")
     dropTiles(var p)
-    let low := for a in p.spriteAnims do if a.first <= 255 and a.last <= 255 then a else continue
+    let low := for a in p.spriteAnims do if a.first <= 255 and a.last <= 255 then a
     let high := length(p.spriteAnims) - length(low)
     if high > 0 then
         add(var leftOut, "{counted(high, "sprite animations")} with frames above 255")
@@ -436,7 +436,7 @@ function fitV2(p: SpriteProject, var leftOut: List[String]): SpriteProject
         p.tiles := []
     limit(var p.tiles, 256, "tiles", var leftOut)
     cropTiles(var p, 4, 4, var leftOut)
-    let overlays := length(for t in p.tiles do if hasOverlay(t) then t else continue)
+    let overlays := length(for t in p.tiles do if hasOverlay(t) then t)
     if overlays > 0 then
         let tiles := counted(overlays, "tiles")
         add(var leftOut, "the overlay of {tiles} (V2 has no tile attributes)")

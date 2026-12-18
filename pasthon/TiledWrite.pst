@@ -10,7 +10,7 @@ const
 
 { What an object has that its template doesn't. }
 function ownProperties(o: TiledObject): List[Property]
-    return for p in o.properties do if p in o.inherited then continue else p
+    return for p in o.properties do if not (p in o.inherited) then p
 
 { Whether `o` is written with its `field`: one from the template stays out. }
 function writes(o: TiledObject, field: ObjectField): Boolean

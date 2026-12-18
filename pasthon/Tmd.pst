@@ -80,9 +80,9 @@ procedure leaveOutExtras(p: Project, var leftOut: List[String])
         add(var leftOut, "{counted(length(p.chars) - 256, "chars")} past 256")
     if length(p.tiles) > 256 then
         add(var leftOut, "{counted(length(p.tiles) - 256, "tiles")} past 256")
-    let materials := length(for c in p.chars do if c.material <> 0 then 1 else continue)
-    let tags := length(for t in p.tiles do if t.tag <> 0 then 1 else continue)
-    let names := length(for t in p.tiles do if length(t.name) > 0 then 1 else continue)
+    let materials := length(for c in p.chars do if c.material <> 0 then 1)
+    let tags := length(for t in p.tiles do if t.tag <> 0 then 1)
+    let names := length(for t in p.tiles do if length(t.name) > 0 then 1)
     if materials > 0 then
         add(var leftOut, "materials of {counted(materials, "chars")}")
     if tags > 0 then

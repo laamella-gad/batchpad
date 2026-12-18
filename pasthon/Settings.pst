@@ -148,7 +148,7 @@ export function withSetting(m: TiledMap, name: String, value: String): Result[Ti
             m.objectPixels := value = "pixels"
         "object-fields":
             let fields := for f in split(value, separator: ",") do trim(f)
-            m.objectFields := for f in fields do if f = "" then continue else f
+            m.objectFields := for f in fields do if f <> "" then f
         else:
             return Err("unknown Tiled setting: {name}")
     return Ok(m)

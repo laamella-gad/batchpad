@@ -220,7 +220,7 @@ export function withMap(
     p.map := numbers
     p.mapWidth := layer.width
     p.mapHeight := layer.height
-    let flipped := length(for g in layer.gids do if (g and FlipMask) <> 0 then 1 else continue)
+    let flipped := length(for g in layer.gids do if (g and FlipMask) <> 0 then 1)
     if flipped > 0 then
         add(var leftOut, "the flip flags of {counted(flipped, "cells")}")
     if length(base.triggers) > 0 then

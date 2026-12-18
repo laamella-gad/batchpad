@@ -72,7 +72,7 @@ function missingTileLines(u: Usage): List[String]
 
 function tileLines(p: Project, source: String): List[String]
     let u := usage(p)
-    let unused := length(for n in u.tileInMap do if n = 0 then n else continue)
+    let unused := length(for n in u.tileInMap do if n = 0 then n)
     let named := any(iter(p.tiles), t => length(t.name) > 0)
     let cells := p.mapWidth * p.mapHeight
     var text := [

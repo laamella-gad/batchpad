@@ -147,7 +147,7 @@ function base64Cells(
         let fix := "set the tile layer compression to zlib or gzip"
         let csv := "or the format to CSV (Map Properties)"
         return Err("{what}: {compression} compressed data isn't supported; {fix}, {csv}")
-    let packed := join(for c in text do if isWhiteSpace(c) then continue else toString(c))
+    let packed := join(for c in text do if not isWhiteSpace(c) then toString(c))
     var data: List[Byte] := []
     case fromBase64(packed) of
         Ok(decoded): data := decoded

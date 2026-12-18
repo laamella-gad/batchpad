@@ -129,7 +129,7 @@ procedure leaveOutExtras(p: Project, var leftOut: List[String])
         add(var leftOut, "extended colour mode (written as hires)")
     if length(p.chars) > 256 then
         add(var leftOut, "{counted(length(p.chars) - 256, "chars")} past 256")
-    let materials := length(for c in p.chars do if c.material <> 0 then 1 else continue)
+    let materials := length(for c in p.chars do if c.material <> 0 then 1)
     if materials > 0 then
         add(var leftOut, "materials of {counted(materials, "chars")}")
     if p.keyMap <> 0 then
