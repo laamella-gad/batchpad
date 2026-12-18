@@ -273,6 +273,9 @@ function tiledFiles(
     if path = "-" then
         let reason := "to write its tileset image next to it"
         return Err("a Tiled map made from a CharPad project needs a file name, {reason}")
+    { A folder can't be written as a map, as no file can be opened by that name. }
+    if endsWith(path, suffix: "/") or name(Paths.path(path)) = "" then
+        return Err("cannot open: {path}")
     let imagePath := withExtension(Paths.path(path), ext: ".png")
     let sheet := try tileSheet(p)
     let m := try fromProject(p, name(imagePath), sheet, var leftOut)

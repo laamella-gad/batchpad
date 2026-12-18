@@ -297,6 +297,10 @@ test "Tiled maps"
     assert code(t, ["convert", big, at(t, "big.tmx")]) = 0
     assert startsWith(bytesOf(at(t, "big.png")), [$89, 80, 78, 71])  { "\x89PNG" }
     assert code(t, ["convert", big, at(t, "big.json")]) = 0
+    { a folder is no file name for the map and its image }
+    assert code(t, ["convert", big, "/", "--to", "tmx"]) = 1
+    assert code(t, ["convert", big, "{at(t, "dir")}/", "--to", "tmx"]) = 1
+    assert not exists(at(t, "dir")) and not exists(at(t, "dir.png"))
     assert code(t, ["info", at(t, "big.json")]) = 0
     assert code(t, ["convert", big, "-", "--to", "tmx"]) = 1
     assert code(t, ["convert", input("spd5/sprites.spd"), at(t, "s.tmx")]) = 1
