@@ -9,7 +9,7 @@ on:
   workflow_dispatch:   # build and test only; the release step needs a tag
 
 env:
-  # The Turbo Pasthon release the port is built with. Move it on when the port needs to.
+  # The Turbo Pasthon release the port is built with (its pst, units and lib). Move it on when the port needs to.
   PASTHON_REF: v0.13
 
 jobs:
@@ -17,20 +17,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: matozoid/turbo_pasthon
-          ref: ${{ env.PASTHON_REF }}
-          path: turbo_pasthon
-      - name: Build the compiler
-        run: turbo_pasthon/scripts/bootstrap.sh
+      - name: Get the compiler
+        run: |
+          mkdir pst
+          curl -fsSL "https://github.com/matozoid/turbo_pasthon/releases/download/$PASTHON_REF/pst-linux-x86_64.tar.gz" | tar -xz -C pst
       - name: Test
-        run: turbo_pasthon/build/pst test pasthon/tests
+        run: pst/pst test pasthon/tests
       - name: Build
         run: |
           mkdir -p bin
-          turbo_pasthon/build/pst release pasthon/Batchpad.pst -o bin/batchpad
-          turbo_pasthon/build/pst release pasthon/Batchpad.pst --target windows -o bin/batchpad.exe
+          pst/pst release pasthon/Batchpad.pst -o bin/batchpad
+          pst/pst release pasthon/Batchpad.pst --target windows -o bin/batchpad.exe
       - name: Compare with the recorded output
         run: pasthon/tests/compare.py --pst bin/batchpad
       - name: Package

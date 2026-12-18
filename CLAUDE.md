@@ -24,7 +24,7 @@ Issues live in `ISSUES.md` (format described at its top). When finishing work on
 
 ## Toolchain
 
-- Turbo Pasthon v0.13 (`PASTHON_REF` in `.github/workflows/release.yml`). `~/dev/turbo_pasthon/build/pst` is Pasthon's master: if it no longer builds the port, build with a checkout at `PASTHON_REF` (`scripts/bootstrap.sh`), or move the port on. Problems with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
+- Turbo Pasthon v0.13 (`PASTHON_REF` in `.github/workflows/release.yml`). `~/dev/turbo_pasthon/build/pst` is Pasthon's master: if it no longer builds the port, use the release `PASTHON_REF` (github.com/matozoid/turbo_pasthon/releases), or move the port on. Problems with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
 - Project is opened in IntelliJ IDEA (`.idea/`).
 
 ## Commands
@@ -45,7 +45,7 @@ pasthon/tests/assemble.py      # asm output through 64tass, ACME, ca65, KickAsse
 
 ## Releases
 
-`.github/workflows/release.yml` builds the Pasthon compiler at `PASTHON_REF`, tests, builds the Linux and Windows binaries (both on Linux), runs the `.exe` on Windows, and publishes `batchpad-linux.tar.gz` and `batchpad-windows.zip` to a GitHub release when a `v*` tag is pushed. The README download links use these names. There is no macOS build (dropped 2026-12-16).
+`.github/workflows/release.yml` downloads the Pasthon release `PASTHON_REF`, tests, builds the Linux and Windows binaries (both on Linux), runs the `.exe` on Windows, and publishes `batchpad-linux.tar.gz` and `batchpad-windows.zip` to a GitHub release when a `v*` tag is pushed. The README download links use these names. There is no macOS build (dropped 2026-12-16).
 
 ## Layout
 
