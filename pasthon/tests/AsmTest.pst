@@ -100,7 +100,7 @@ function has(text, line: String): Boolean
     return line in toLines(text)
 
 function contains(text, piece: String): Boolean
-    return find(text, part: piece).isSome()
+    return find(text, part: piece) is Some(_)
 
 function count(text, piece: String): Integer
     var n := 0
@@ -176,7 +176,7 @@ test "64tass, what Export All writes"
     assert has(s, total)
 
 test "values that don't fit the cells are an error"
-    assert source(charProject(), SourceOptions()).isErr()
+    assert source(charProject(), SourceOptions()) is Err(_)
 
 test "12 bit cells"
     let s := text(charProject(), SourceOptions(bin: bits(CellFormat.Bits12)))
@@ -265,7 +265,7 @@ test "sub-maps"
     assert has(w, "; 2x1 (2) cells, 12 bits per cell, {packed}")
     assert not defines(text(p, SourceOptions(parts: ["map"])), "submap_wid")
     let small := SourceOptions(parts: ["submaps"], bin: area(0, y: 0, width: 1, height: 1))
-    assert source(p, small).isErr()
+    assert source(p, small) is Err(_)
 
 test "colour map"
     let o := SourceOptions(
@@ -319,12 +319,12 @@ test "tile names that can't be event labels"
     for name in ["say \"hi\"", "a-b", "ünï"] do
         var p := charProject()
         p.tiles[0].name := toBytes(name)
-        assert source(p, events).isErr(), name
+        assert source(p, events) is Err(_), name
     for name in ["x", "LDA", "rts", "_up", "3d", "lax"] do
         var p := charProject()
         p.tiles := [Tile(cells: [0, 0], name: toBytes(name))]
         assert defines(text(p, events), "chtl_{name}_event"), name
-        assert source(p, altEvents).isErr(), name
+        assert source(p, altEvents) is Err(_), name
     var p := charProject()
     p.tiles := [Tile(cells: [0, 0], name: toBytes("x"))]
     let prefixed := SourceOptions(parts: ["tile-events"], altEventLabels: true, prefix: "lv_")
@@ -332,24 +332,24 @@ test "tile names that can't be event labels"
     { Names that only differ in case are the same label in 64tass; names can't take the
       labels of other parts. }
     p.tiles := [Tile(cells: [0, 0], name: toBytes("door")), Tile(cells: [0, 0], name: toBytes("Door"))]
-    assert source(p, events).isErr()
+    assert source(p, events) is Err(_)
     p.tiles := [Tile(cells: [0, 0], name: toBytes("map_data"))]
-    assert source(p, SourceOptions(parts: ["map", "tile-events"], altEventLabels: true)).isErr()
+    assert source(p, SourceOptions(parts: ["map", "tile-events"], altEventLabels: true)) is Err(_)
     p.tileSystem := false
-    assert source(p, events).isErr()
+    assert source(p, events) is Err(_)
 
 test "mistakes"
     let p := charProject()
-    assert source(p, SourceOptions(parts: ["sprites"])).isErr()
-    assert source(p, SourceOptions(parts: ["chars", "chars"])).isErr()
-    assert source(p, SourceOptions(parts: ["chars"], org: [at("map", $1000)])).isErr()
-    assert source(p, SourceOptions(parts: ["chars"]), Dialect.Tass64, segment: "DATA").isErr()
-    assert source(p, SourceOptions(parts: ["submaps"])).isErr()  { no flexi-grid size }
+    assert source(p, SourceOptions(parts: ["sprites"])) is Err(_)
+    assert source(p, SourceOptions(parts: ["chars", "chars"])) is Err(_)
+    assert source(p, SourceOptions(parts: ["chars"], org: [at("map", $1000)])) is Err(_)
+    assert source(p, SourceOptions(parts: ["chars"]), Dialect.Tass64, segment: "DATA") is Err(_)
+    assert source(p, SourceOptions(parts: ["submaps"])) is Err(_)  { no flexi-grid size }
     var n := p
     n.tileSystem := false
     n.tiles := []
-    assert source(n, SourceOptions(parts: ["tile-names"])).isErr()
-    assert source(n, SourceOptions(parts: ["tiles"])).isErr()
+    assert source(n, SourceOptions(parts: ["tile-names"])) is Err(_)
+    assert source(n, SourceOptions(parts: ["tiles"])) is Err(_)
     assert not defines(text(n, SourceOptions()), "tile_count")
 
 { --------------------------------------------------------------------------- dialects }
@@ -432,7 +432,7 @@ test "sprites without tiles or animations"
     assert not defines(s, "spritetile_count")
     assert not defines(s, "spriteanim_count")
     assert not defines(s, "spriteanimset_data")
-    assert source(p, SourceOptions(parts: ["tile-anims"])).isErr()
+    assert source(p, SourceOptions(parts: ["tile-anims"])) is Err(_)
 
 { -------------------------------------------------------------------------- assembling }
 
@@ -447,7 +447,7 @@ function onPath(name: String): Option[Path]
 
 procedure writeFile(dir: Path, name: String, content: String)
     var f := create(resolve(dir, rest: name)).value()
-    assert write(f, toBytes(content)).isOk()
+    assert write(f, toBytes(content)) is Ok(_)
     _ := close(f)
 
 function readFile(file: Path): List[Byte]
@@ -497,7 +497,7 @@ function assembled(dialect: Dialect): Option[List[Byte]]
     let dir := tempDirectory().value()
     var made := false
     case dialect of
-        Dialect.Tass64:
+        Tass64:
             if onPath("64tass") is Some(tass) then
                 writeSources(
                     dir,
@@ -506,7 +506,7 @@ function assembled(dialect: Dialect): Option[List[Byte]]
                 )
                 assert runs(tass, ["-q", "-b", "-o", "out.bin", "main.s"], dir)
                 made := true
-        Dialect.Acme:
+        Acme:
             if onPath("acme") is Some(acme) then
                 writeSources(
                     dir,
@@ -515,13 +515,13 @@ function assembled(dialect: Dialect): Option[List[Byte]]
                 )
                 assert runs(acme, ["-f", "plain", "-o", "out.bin", "main.s"], dir)
                 made := true
-        Dialect.Ca65:
+        Ca65:
             if onPath("ca65") is Some(ca65) and onPath("ld65") is Some(ld65) then
                 writeSources(dir, dialect, ".include \"level.s\"\n.include \"sprites.s\"\n.include \"events.s\"\n")
                 assert runs(ca65, ["-o", "main.o", "main.s"], dir)
                 assert runs(ld65, ["-t", "none", "-o", "out.bin", "main.o"], dir)
                 made := true
-        Dialect.KickAssembler:
+        KickAssembler:
             let jar := env("KICKASS_JAR").getOr("")
             if jar <> "" and onPath("java") is Some(java) then
                 writeSources(
@@ -534,7 +534,7 @@ function assembled(dialect: Dialect): Option[List[Byte]]
     var out: Option[List[Byte]] := None
     if made then
         out := Some(readFile(resolve(dir, rest: "out.bin")))
-    assert removeTree(dir).isOk()
+    assert removeTree(dir) is Ok(_)
     return out
 
 test "64tass, ACME, KickAssembler and ca65 give the same bytes"
@@ -563,6 +563,6 @@ test "64tass with --org"
         let dir := tempDirectory().value()
         writeFile(dir, "main.s", content: "* = $1000\n{text(level, o)}")
         assert runs(tass, ["-q", "-o", "out.prg", "main.s"], dir)
-        assert removeTree(dir).isOk()
+        assert removeTree(dir) is Ok(_)
     else
         writeln("skipped: no 64tass")

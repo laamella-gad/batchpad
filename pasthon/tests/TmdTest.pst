@@ -57,18 +57,18 @@ test "detection and bad files"
     assert not isTmd([0, 0, 0, 0])
     var data := fileBytes("hires.tmd")
     data[0] := 99
-    assert parseTmd(data).isErr()
+    assert parseTmd(data) is Err(_)
     data := fileBytes("hires.tmd")
     data[4] := 2
-    assert parseTmd(data).isErr()
+    assert parseTmd(data) is Err(_)
     data := fileBytes("hires.tmd")
     add(var data, 0)
     data[0] := Byte(length(data))
     { 1 byte after the map: no trigger map }
-    assert parseTmd(data).isErr()
+    assert parseTmd(data) is Err(_)
     data := collect(take(iter(fileBytes("hires.tmd")), 30))
     data[0] := 30
-    assert parseTmd(data).isErr()
+    assert parseTmd(data) is Err(_)
 
 test "writing other projects"
     var p := project("hires.tmd")
@@ -85,7 +85,7 @@ test "writing other projects"
     { char 1 is in tile 1 too, coloured 5 }
     p.tiles[2].cells[0] := 1
     _ := toTmd(p, var leftOut)
-    assert length(leftOut) = 1 and find(leftOut[0], part: "tile colours").isSome()
+    assert length(leftOut) = 1 and find(leftOut[0], part: "tile colours") is Some(_)
 
     p := project("hires.tmd")
     p.tiles[0].tag := 4
@@ -99,10 +99,10 @@ test "writing other projects"
     assert length(leftOut) = 4
 
     p.displayMode := DisplayMode.HiresBitmap
-    assert toTmd(p, var leftOut).isErr()
+    assert toTmd(p, var leftOut) is Err(_)
     p := withoutTiles(project("hires.tmd")).value()
-    assert toTmd(p, var leftOut).isErr()
+    assert toTmd(p, var leftOut) is Err(_)
 
 test "assembler"
-    assert find(asmText(project("multicolour.tmd")), part: "triggermap_data").isSome()
-    assert find(asmText(project("hires.tmd")), part: "triggermap_data").isNone()
+    assert find(asmText(project("multicolour.tmd")), part: "triggermap_data") is Some(_)
+    assert find(asmText(project("hires.tmd")), part: "triggermap_data") is None

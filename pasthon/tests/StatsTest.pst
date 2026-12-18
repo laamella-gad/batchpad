@@ -64,9 +64,9 @@ test "without tiles and mistakes"
     let s := linesOf(p, "chars")
     assert "char  in map" in s
     assert "   3       2" in s
-    assert statsText(p, "tiles").isErr()
-    assert statsText(p, "sprites").isErr()
+    assert statsText(p, "tiles") is Err(_)
+    assert statsText(p, "sprites") is Err(_)
 
 test "CRLF"
-    assert find(textOf(project(), "tiles", crlf: true), part: "\r\n").isSome()
-    assert find(textOf(project(), "tiles"), part: "\r").isNone()
+    assert find(textOf(project(), "tiles", crlf: true), part: "\r\n") is Some(_)
+    assert find(textOf(project(), "tiles"), part: "\r") is None

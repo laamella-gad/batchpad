@@ -82,9 +82,9 @@ test "cut off files are errors, not crashes"
         let spd := fileBytes("spd5/tiles_anims.spd")
         let ctt := fileBytes("ctt9/text-mc-tiles.ctt")
         let png := fileBytes("png/hires1.png")
-        assert parseSpd(for i := 0 to size - 1 do spd[i]).isErr(), "spd {size}"
-        assert parseCtt(for i := 0 to size - 1 do ctt[i]).isErr(), "ctt {size}"
-        assert parsePng(for i := 0 to size - 1 do png[i]).isErr(), "png {size}"
+        assert parseSpd(for i := 0 to size - 1 do spd[i]) is Err(_), "spd {size}"
+        assert parseCtt(for i := 0 to size - 1 do ctt[i]) is Err(_), "ctt {size}"
+        assert parsePng(for i := 0 to size - 1 do png[i]) is Err(_), "png {size}"
 
 test "a picture written as PNG or BMP reads back the same"
     var p := newPicture(5, height: 3, fill: 6)

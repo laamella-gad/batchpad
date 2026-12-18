@@ -3,7 +3,7 @@ unit PetmateTest
 { Tests of `Petmate` (Petmate workspaces) on tests/files/petmate. `pst test pasthon/tests`
   runs them in this folder. }
 
-uses Ctm from "..", InOut from "..", Json, Petmate from "..", RawBin from "..", Strings
+uses Ctm from "..", InOut from "..", Json, JsonRead from "..", Petmate from "..", RawBin from "..", Strings
 
 function fileBytes(name: String): List[Byte]
     return readWhole("../../tests/files/petmate/{name}").value()
@@ -16,7 +16,7 @@ function petmate(p: Project): List[Byte]
     return toPetmate(p, var leftOut).value()
 
 function refused(text: String): Boolean
-    return parsePetmate(toBytes(text), 0).isErr()
+    return parsePetmate(toBytes(text), 0) is Err(_)
 
 test "reads screens with the ROM charsets"
     let data := fileBytes("screens.petmate")
@@ -37,7 +37,7 @@ test "reads screens with the ROM charsets"
     assert p.chars[200].colours[0] = 14
     let q := parsePetmate(data, 1).value()
     assert q.mapWidth = 2 and q.screen.romChars = "lower" and q.screen.name = ""
-    assert parsePetmate(data, 2).isErr()
+    assert parsePetmate(data, 2) is Err(_)
 
 test "reads its own charset"
     let p := project("custom.petmate")
@@ -76,14 +76,14 @@ test "a CharPad project as a Petmate screen"
     var leftOut: List[String] := []
     let j := parse(ofBytes(toPetmate(p, var leftOut).value())).value()
     assert length(leftOut) = 2
-    assert find(leftOut[0], part: "multicolour").isSome()
-    assert find(leftOut[1], part: "materials").isSome()
-    let fb := items(field(j, "framebufs"))[0]
-    assert asString(field(fb, "charset")) = Some("custom_1")
-    assert asInteger(field(fb, "borderColor")) = Some(0)
+    assert find(leftOut[0], part: "multicolour") is Some(_)
+    assert find(leftOut[1], part: "materials") is Some(_)
+    let fb := items(member(j, "framebufs"))[0]
+    assert textOf(member(fb, "charset")) = Some("custom_1")
+    assert integerOf(member(fb, "borderColor")) = Some(0)
     { colours per char now: the first cell's colour; char 1 first seen with 5 }
-    let cell := items(items(field(fb, "framebuf"))[1])[0]
-    assert asInteger(field(cell, "color")) = Some(5)
+    let cell := items(items(member(fb, "framebuf"))[1])[0]
+    assert integerOf(member(cell, "color")) = Some(5)
     { tiles are expanded }
     p.tileSystem := true
     p.tileWidth := 1
@@ -114,7 +114,7 @@ test "refusals"
     var leftOut: List[String] := []
     var p := project("v1.petmate")
     p.displayMode := DisplayMode.HiresBitmap
-    assert toPetmate(p, var leftOut).isErr()
+    assert toPetmate(p, var leftOut) is Err(_)
     p := project("v1.petmate")
     p.mapWidth := 1025
-    assert toPetmate(p, var leftOut).isErr()
+    assert toPetmate(p, var leftOut) is Err(_)

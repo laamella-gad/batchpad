@@ -107,19 +107,19 @@ test "into a CharPad project: its chars, the Tiled map"
     assert p.map = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     assert length(leftOut) = 0
     let few := Project(chars: [CharDef()])
-    assert withMap(read("csv.tmx"), few, var leftOut).isErr()
+    assert withMap(read("csv.tmx"), few, var leftOut) is Err(_)
 
 test "source: labels are named after the layers"
     let m := read("objects.tmx")
     let o := SourceOptions(parts: ["map:sky", "objects:items"], prefix: "lv_")
     let source := listing(m, o).value()
     let asm := ofBytes(toAsm(source, Dialect.Acme, "", o).value())
-    assert find(asm, part: "\nlv_map_sky_data\n!byte $00,").isSome()
-    assert find(asm, part: "\nlv_objects_items_data\n!byte $02,$01,$00,$02,$00,$01,$01\n").isSome()
-    assert find(asm, part: "\nlv_object_class_bat = 1\n").isSome()
+    assert find(asm, part: "\nlv_map_sky_data\n!byte $00,") is Some(_)
+    assert find(asm, part: "\nlv_objects_items_data\n!byte $02,$01,$00,$02,$00,$01,$01\n") is Some(_)
+    assert find(asm, part: "\nlv_object_class_bat = 1\n") is Some(_)
     let c := ofBytes(toC(source, "", sourceName: "-", o: o).value().source)
-    assert find(c, part: "__export const unsigned char lv_map_sky_data[] = \{").isSome()
-    assert find(c, part: "#define lv_object_class_bat 1\n").isSome()
+    assert find(c, part: "__export const unsigned char lv_map_sky_data[] = \{") is Some(_)
+    assert find(c, part: "#define lv_object_class_bat 1\n") is Some(_)
 
 { ------------------------------------------------- the checks of tests/ttiled.nim }
 
@@ -155,7 +155,7 @@ function objectsOf(m: TiledMap): List[TiledObject]
     return objectLayer(m).value().objects
 
 function has(text, piece: String): Boolean
-    return find(text, part: piece).isSome()
+    return find(text, part: piece) is Some(_)
 
 function bytesFrom(data: List[Byte], start: Integer, count: Integer): List[Byte]
     return for i := start to start + count - 1 do data[i]
@@ -201,7 +201,7 @@ test "external tileset"
     assert parseTmx(ofBytes(toTmx(m))).value().tilesets[0].source = "tiles.tsx"
     let nope := "<tileset firstgid=\"1\" source=\"nope.tsx\"/>"
     let broken := parseTmx("<map width=\"1\" height=\"1\" tilewidth=\"8\" tileheight=\"8\">{nope}</map>").value()
-    assert withNamedFiles(broken, Folder).isErr()
+    assert withNamedFiles(broken, Folder) is Err(_)
 
 test "zlib and gzip layers"
     let m := read("csv.tmx")
@@ -237,11 +237,11 @@ test "repeated tilesets do not hide a different tileset"
     m := withGids(m, [1, 2, 5, 6])
     assert part(m, "map") = [0, 1, 0, 1]
     m := withGids(m, [1, 3, 5, 6])
-    assert binPart(m, "map").isErr()
+    assert binPart(m, "map") is Err(_)
 
 test "zstd data is refused with a hint"
     let r := parseTmx(textIn(Folder, name: "compressed.tmx"))
-    assert r.isErr()
+    assert r is Err(_)
     if r is Err(message) then
         assert has(message, "CSV") and has(message, "zlib"), message
 
@@ -256,11 +256,11 @@ test "infinite maps are flattened to the chunks' box"
     assert l.gids[3 * 6 + 4] = 15 and l.gids[3 * 6 + 5] = 16
 
 test "bad input"
-    assert parseTmx("<nothing/>").isErr()
-    assert parseTmx("not xml <").isErr()
-    assert parseTiledJson("\{}").isErr()
+    assert parseTmx("<nothing/>") is Err(_)
+    assert parseTmx("not xml <") is Err(_)
+    assert parseTiledJson("\{}") is Err(_)
     let iso := "<map orientation=\"isometric\" width=\"1\" height=\"1\" tilewidth=\"8\" tileheight=\"8\"/>"
-    assert parseTmx(iso).isErr()
+    assert parseTmx(iso) is Err(_)
 
 test "map, layers and flags"
     var m := read("csv.tmx")
@@ -274,17 +274,17 @@ test "map, layers and flags"
     assert part(m, "map")[11] = 4
     m.emptyTile := 9
     assert part(m, "map")[0] = 9
-    assert binPart(m, "map:nothing").isErr()
+    assert binPart(m, "map:nothing") is Err(_)
 
 test "area, cells"
     let m := read("csv.tmx")
     assert part(m, "map", BinOptions(area: Some(Area(x: 1, y: 1, width: 2, height: 2)))) = [5, 6, 9, 10]
     let outside := BinOptions(area: Some(Area(x: 3, y: 0, width: 2, height: 1)))
-    assert binPart(m, "map", outside).isErr()
+    assert binPart(m, "map", outside) is Err(_)
     let o := BinOptions(cells: CellFormat.Bits16)
     assert part(m, "map-lo", o) = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     assert part(m, "map-hi", o) = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    assert binPart(m, "map", o).isErr()
+    assert binPart(m, "map", o) is Err(_)
 
 test "tile tags"
     let t := part(read("csv.tmx"), "tile-tags")
@@ -292,13 +292,13 @@ test "tile tags"
 
 test "tiles of other tilesets"
     var m := read("twotilesets.tmx")
-    assert binPart(m, "map").isErr()
+    assert binPart(m, "map") is Err(_)
     m.tilesetName := "more"
-    assert binPart(m, "map").isErr()
+    assert binPart(m, "map") is Err(_)
     m := withGids(m, [5, 8])
     assert part(m, "map") = [0, 3]
     m.tilesetName := "nope"
-    assert binPart(m, "map").isErr()
+    assert binPart(m, "map") is Err(_)
 
 test "a layer as the map of a CharPad project"
     let big := base("mctext_perchar_big")
@@ -318,7 +318,7 @@ test "a layer as the map of a CharPad project"
     small.tiles := []
     small.chars := for i := 0 to 10 do big.chars[i]
     m.layerName := ""
-    assert withMap(m, small, var leftOut).isErr()
+    assert withMap(m, small, var leftOut) is Err(_)
     add(var small.chars, big.chars[11])
     assert withMap(m, small, var leftOut).value().map = p.map
 
@@ -366,14 +366,14 @@ test "objects"
     let alien: List[Byte] := [0, 25, 0, 0, 0, 16, 16, 10, 0]
     let point: List[Byte] := [255, 0, 0, 16, 0, 0, 0, 0, 0]
     assert part(m, "objects") = concat(concat(bat, alien), point)
-    assert binPart(m, "objects:nope").isErr()
-    assert binPart(read("csv.tmx"), "objects").isErr()
+    assert binPart(m, "objects:nope") is Err(_)
+    assert binPart(read("csv.tmx"), "objects") is Err(_)
     m.objectFields := ["first"]
     if m.layers[2] is ObjectLayer(l) then
         var layer := l
         add(var layer.objects[0].properties, Property(name: "first", kind: "int", value: "300"))
         m.layers[2] := layer
-    assert binPart(m, "objects").isErr()
+    assert binPart(m, "objects") is Err(_)
     m.objectFields := ["hp"]
     let o := SourceOptions(parts: ["objects", "objects:items"])
     let a := ofBytes(toAsm(listing(m, o).value(), Dialect.Tass64, "", o).value())
@@ -406,7 +406,7 @@ test "object templates and maps without tile layers"
             assert objects[1].class = "alien" and objects[1].width = 8.0, f
             assert propertyValue(objects[1].properties, "hp") = "9", f
     let nope := replace(textIn(Folder, name: "templates.tmx"), target: "enemy.tx", replacement: "nope.tx")
-    assert withNamedFiles(parseTmx(nope).value(), Folder).isErr()
+    assert withNamedFiles(parseTmx(nope).value(), Folder) is Err(_)
 
 test "Tiled-saved tile templates retain inheritance through conversion"
     let dir := "{Folder}/tiled-1.12.2/template-map"
@@ -466,7 +466,7 @@ test "template tile GIDs use the matching map tileset"
     var noMatch := parsedIn(dir, name: "second-tileset.tmx")
     noMatch.tilesets[1].source := "tilesets/first.tsx"
     let r := withNamedFiles(noMatch, dir)
-    assert r.isErr()
+    assert r is Err(_)
     if r is Err(message) then
         assert has(message, "isn't listed in the map"), message
 

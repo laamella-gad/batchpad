@@ -1,0 +1,29 @@
+unit JsonRead
+
+{ Reading the JSON of Spritemate, Petmate and Tiled files: a member that is missing reads
+  as `null`, and a value of another kind than the one asked for as `None`. }
+
+uses Json, Strings
+
+{ The member `key` of `j`, or `null` when `j` has none (or isn't an object). }
+export function member(j: JsonValue, key: String): JsonValue
+    return field(j, key).getOr(JsonNull)
+
+{ `j` as a whole number, or `None` if it isn't one. }
+export function integerOf(j: JsonValue): Option[Integer]
+    if j is JsonNumber(n) then
+        if parseInteger(n) is Ok(i) then
+            return Some(i)
+    return None
+
+{ The text of `j`, or `None` if it isn't a string. }
+export function textOf(j: JsonValue): Option[String]
+    if j is JsonString(s) then
+        return Some(s)
+    return None
+
+{ The Boolean of `j`, or `None` if it isn't one. }
+export function booleanOf(j: JsonValue): Option[Boolean]
+    if j is JsonBoolean(b) then
+        return Some(b)
+    return None

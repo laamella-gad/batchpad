@@ -176,9 +176,9 @@ export function binPart(
     o: BinOptions := BinOptions(),
 ): Result[List[Byte], String]
     var p := splitMapPart(part)
-    if startsWith(part, prefix: "map:") and isErr(tileLayer(t, p.layer)) then
+    if startsWith(part, prefix: "map:") and tileLayer(t, p.layer) is Err(_) then
         let whole := slice(part, 4, byteLength(part))
-        if isOk(tileLayer(t, whole)) then
+        if tileLayer(t, whole) is Ok(_) then
             { A layer that really is called x-lo. }
             p := MapPart(base: "map", layer: whole)
     case p.base of

@@ -11,7 +11,7 @@ unit Petmate
   without cell colours get the closest thing. A ROM charset isn't in the file: the chars are
   then 256 blank ones, and `Project.screen.romChars` says which ROM set it was. }
 
-uses Binio, Ctm, Encoding, Json, RawBin, Strings
+uses Binio, Ctm, Encoding, Json, JsonRead, RawBin, Strings
 
 { ------------------------------------------------------------------------ reading }
 
@@ -21,21 +21,21 @@ function hasMember(j: JsonValue, key: String): Boolean
     return false
 
 function number(j: JsonValue, key: String, first, last: Integer, what: String): Result[Integer, String]
-    if asInteger(field(j, key)) is Some(n) then
+    if integerOf(member(j, key)) is Some(n) then
         if n < first or n > last then
             return Err("{what}: {key} {n} is not {first} to {last}")
         return Ok(n)
     return Err("{what} has no {key}")
 
 function array(j: JsonValue, key: String, what: String): Result[List[JsonValue], String]
-    if field(j, key) is JsonArray(found) then
+    if member(j, key) is JsonArray(found) then
         return Ok(found)
     return Err("{what} has no {key}")
 
 function screensOf(workspace: JsonValue): Result[List[JsonValue], String]
     if not hasMember(workspace, "framebufs") or not hasMember(workspace, "version") then
         return Err("not a Petmate workspace: no version and framebufs")
-    if asInteger(field(workspace, "version")) is Some(version) then
+    if integerOf(member(workspace, "version")) is Some(version) then
         if version < 1 or version > 2 then
             return Err("Petmate workspace version {version} is not supported (1 and 2 are)")
         return array(workspace, "framebufs", what: "workspace")
@@ -48,20 +48,20 @@ function withFont(
     name: String,
     what: String,
 ): Result[Project, String]
-    let fonts := field(workspace, "customFonts")
+    let fonts := member(workspace, "customFonts")
     if not hasMember(fonts, name) then
         return Err("{what} uses charset '{name}', which the workspace doesn't hold")
-    let font := field(fonts, name)
-    p.screen.fontName := asString(field(font, "name")).getOr("")
+    let font := member(fonts, name)
+    p.screen.fontName := textOf(member(font, "name")).getOr("")
     let charset := "charset {name}"
-    if not (field(font, "font") is JsonObject(_)) then
+    if not (member(font, "font") is JsonObject(_)) then
         return Err("{charset} has no font")
-    let bits := try array(field(font, "font"), "bits", what: charset)
+    let bits := try array(member(font, "font"), "bits", what: charset)
     let size := length(bits)
     if size > 2048 then
         return Err("{charset} has {size} bytes, more than 2048")
     for i := 0 to size - 1 do
-        let b := asInteger(bits[i]).getOr(-1)
+        let b := integerOf(bits[i]).getOr(-1)
         if b < 0 or b > 255 then
             return Err("{charset}: byte {i} is not 0 to 255")
         p.chars[i div 8].data[i mod 8] := Byte(b)
@@ -91,8 +91,8 @@ export function parsePetmate(data: List[Byte], screen: Integer): Result[Project,
     p.chipColours[0] := Byte(try number(j, "backgroundColor", first: 0, last: 15, what: what))
     p.screen.screens := count
     p.screen.border := Byte(try number(j, "borderColor", first: 0, last: 15, what: what))
-    p.screen.name := asString(field(j, "name")).getOr("")
-    let charset := asString(field(j, "charset")).getOr("upper")
+    p.screen.name := textOf(member(j, "name")).getOr("")
+    let charset := textOf(member(j, "charset")).getOr("upper")
     if charset = "upper" or charset = "lower" then
         p.screen.romChars := charset
     else
@@ -235,4 +235,4 @@ export function isPetmate(data: List[Byte]): Boolean
     if start = length(data) or data[start] <> $7B then
         return false
     let text := ofBytes(data)
-    return isSome(find(text, part: "\"framebufs\"")) and isSome(find(text, part: "\"version\""))
+    return find(text, part: "\"framebufs\"") is Some(_) and find(text, part: "\"version\"") is Some(_)

@@ -84,11 +84,11 @@ test "gzip"
     assert ungzip(unhex(GzipData)) = Ok(toBytes("abcabcabc"))
 
 test "bad data"
-    assert unzlib([]).isErr()
-    assert unzlib(toBytes("xx not zlib at all")).isErr()
-    assert unzlib(first(dynamicZ(), count: 41)).isErr()
-    assert unzlib(dynamicZ(), maxSize: Some(100)).isErr()
-    assert ungzip(toBytes("not gzip, not even close")).isErr()
+    assert unzlib([]) is Err(_)
+    assert unzlib(toBytes("xx not zlib at all")) is Err(_)
+    assert unzlib(first(dynamicZ(), count: 41)) is Err(_)
+    assert unzlib(dynamicZ(), maxSize: Some(100)) is Err(_)
+    assert ungzip(toBytes("not gzip, not even close")) is Err(_)
 
 { ------------------------------------------------------- through the Tiled reader }
 
@@ -121,8 +121,8 @@ test "a gzip layer"
 test "bad layer data is an error"
     let cells := length(original()) div 4
     assert layerMap(first(dynamicZ(), count: 41), "zlib", width: cells) = Err("layer a: the compressed data ends early")
-    assert layerMap(toBytes("xx not zlib at all"), "zlib", width: cells).isErr()
-    assert layerMap(toBytes("not gzip, not even close"), "gzip", width: cells).isErr()
-    assert layerMap(dynamicZ(), "gzip", width: cells).isErr()
+    assert layerMap(toBytes("xx not zlib at all"), "zlib", width: cells) is Err(_)
+    assert layerMap(toBytes("not gzip, not even close"), "gzip", width: cells) is Err(_)
+    assert layerMap(dynamicZ(), "gzip", width: cells) is Err(_)
     { More than the layer's cells: the most it may inflate to is 4 bytes a cell. }
     assert layerMap(dynamicZ(), "zlib", width: 25) = Err("layer a: the data decompresses to more than 100 bytes")

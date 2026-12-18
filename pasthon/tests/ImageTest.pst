@@ -102,12 +102,12 @@ test "the colours, names and comments"
     assert p[0] = $010203 and p[3] = $310203 and p[15] = $F10203
 
 test "palette mistakes"
-    assert parsePalette("#000000\n").isErr()
-    assert parsePalette(repeated("#00000\n", count: 16)).isErr()
-    assert parsePalette(repeated("000000\n", count: 16)).isErr()
-    assert parsePalette(repeated("#00000g\n", count: 16)).isErr()
-    assert parsePalette(repeated("#000000\n", count: 17)).isErr()
-    assert readPalette("/nonexistent.pal").isErr()
+    assert parsePalette("#000000\n") is Err(_)
+    assert parsePalette(repeated("#00000\n", count: 16)) is Err(_)
+    assert parsePalette(repeated("000000\n", count: 16)) is Err(_)
+    assert parsePalette(repeated("#00000g\n", count: 16)) is Err(_)
+    assert parsePalette(repeated("#000000\n", count: 17)) is Err(_)
+    assert readPalette("/nonexistent.pal") is Err(_)
 
 { ------------------------------------------------------------------------- PNG }
 
@@ -348,9 +348,9 @@ test "a PNG with the 128 TED colours"
 
 test "CharPad preview mistakes"
     let p := charProject(DisplayMode.HiresText)
-    assert preview(p, "tiles", 0).isErr()
-    assert preview(p, "map", 0).isErr()
-    assert preview(p, "sprites", 0).isErr()
+    assert preview(p, "tiles", 0) is Err(_)
+    assert preview(p, "map", 0) is Err(_)
+    assert preview(p, "sprites", 0) is Err(_)
 
 { -------------------------------------------------------- SpritePad previews }
 
@@ -401,12 +401,12 @@ test "animation frames, with overlays"
     assert row(frames[1], 0, x0: 0, n: 4) = [1, 1, 2, 2]
     assert length(animationFrames(p, true, 0).value()) = 1
     assert animationFrames(p, true, 0).value()[0].width = 48
-    assert animationFrames(p, false, 2).isErr()
+    assert animationFrames(p, false, 2) is Err(_)
     p.spriteAnims[1].last := 9
-    assert animationFrames(p, false, 1).isErr()
+    assert animationFrames(p, false, 1) is Err(_)
 
 test "SpritePad preview mistakes"
     var p := sprites()
-    assert preview(p, "map", 0).isErr()
+    assert preview(p, "map", 0) is Err(_)
     p.tileSystem := false
-    assert preview(p, "tiles", 0).isErr()
+    assert preview(p, "tiles", 0) is Err(_)

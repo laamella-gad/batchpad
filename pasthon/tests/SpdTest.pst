@@ -27,7 +27,7 @@ function written(p: SpriteProject, version: Integer := 5): List[Byte]
 
 function refused(p: SpriteProject, version: Integer := 5): Boolean
     var leftOut: List[String] := []
-    return toSpd(p, version, var leftOut).isErr()
+    return toSpd(p, version, var leftOut) is Err(_)
 
 { `items` cut or padded with `filler` to `count`. }
 function resized[T](items: List[T], count: Integer, filler: T): List[T]
@@ -120,9 +120,9 @@ test "V1 errors"
     let one := concat(concat([$53, $50, $44, 1, 0, 0, 6, 10, 3], zeros(64)), [0, 0, 1, $80])
     assert length(parseSpd(one).value().sprites) = 1
     { short }
-    assert parseSpd(withoutLast(one)).isErr()
+    assert parseSpd(withoutLast(one)) is Err(_)
     { trailing byte }
-    assert parseSpd(concat(one, [0])).isErr()
+    assert parseSpd(concat(one, [0])) is Err(_)
 
 test "V1 writing gives back the same bytes"
     assert sameBytesIn("spd1", 1) = 2
@@ -216,12 +216,12 @@ test "V2 tiles"
 test "V2 errors and odd files"
     let one := concat([$53, $50, $44, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 6, 10, 3], zeros(64))
     assert length(parseSpd(one).value().sprites) = 1
-    assert parseSpd(withoutLast(one)).isErr()
-    assert parseSpd(concat(one, [0])).isErr()
+    assert parseSpd(withoutLast(one)) is Err(_)
+    assert parseSpd(concat(one, [0])) is Err(_)
     var none := one
     none[5] := 0
     { no sprites }
-    assert parseSpd(none).isErr()
+    assert parseSpd(none) is Err(_)
     { tiles and animations are off }
     var counts := one
     counts[7] := 5
@@ -332,16 +332,16 @@ test "V5 tiles and tile animations"
 
 test "V5 errors and odd files"
     let sprite := zeros(64)
-    assert parseSpd([$53, $50, $58, 5]).isErr()
-    assert parseSpd(v5(0, 1, 0, 0, 0, 0, 0, [])).isErr()
+    assert parseSpd([$53, $50, $58, 5]) is Err(_)
+    assert parseSpd(v5(0, 1, 0, 0, 0, 0, 0, [])) is Err(_)
     { no sprites }
-    assert parseSpd(v5(0, 0, 0, 0, 0, 0, 0, [])).isErr()
+    assert parseSpd(v5(0, 0, 0, 0, 0, 0, 0, [])) is Err(_)
     var data := v5(0, 1, 0, 0, 0, 0, 0, sprite)
     let p := parseSpd(data).value()
     { signed }
     assert p.spriteOverlay = -2
     add(var data, 0)
-    assert parseSpd(data).isErr()
+    assert parseSpd(data) is Err(_)
     { Counts and sizes of parts that are off are ignored. }
     assert length(parseSpd(v5(0, 1, 7, 3, 3, 2, 2, sprite)).value().spriteAnims) = 0
     { Older SpritePad Pro builds keep the tile colour in the low nibble. }
@@ -365,7 +365,7 @@ test "writing a .spd file reads back the same"
     let p := readSpd("spd5/tiles_anims.spd")
     var leftOut: List[String] := []
     let outputs := converted(p, name, format: "", leftOut: var leftOut).value()
-    assert writeOutputs(outputs, always: true).isOk()
+    assert writeOutputs(outputs, always: true) is Ok(_)
     assert parseSpd(readWhole(name).value()) = Ok(p)
     case loadProject(name, format: "", settings: []).value() of
         SpriteProject(q):
@@ -456,8 +456,8 @@ test "V5 to V4 and back"
 
 test "V4 errors"
     let data := fileBytes("spd4/tiles_anims.spd")
-    assert parseSpd(first(data, 100)).isErr()
-    assert parseSpd(concat(data, [0])).isErr()
+    assert parseSpd(first(data, 100)) is Err(_)
+    assert parseSpd(concat(data, [0])) is Err(_)
 
 { ---------------------------------------------------------------------- SPD V3 }
 
@@ -491,8 +491,8 @@ test "V5 to V3 leaves out what it can't hold"
 
 test "V3 errors"
     let data := fileBytes("spd3/tiles_anims.spd")
-    assert parseSpd(first(data, 100)).isErr()
-    assert parseSpd(concat(data, [0])).isErr()
+    assert parseSpd(first(data, 100)) is Err(_)
+    assert parseSpd(concat(data, [0])) is Err(_)
 
 { ------------------------------------------------- SPD headerless (SpritePad 1.8) }
 
@@ -527,9 +527,9 @@ test "V5 to headerless"
 
 test "headerless errors"
     let data := fileBytes("spd0/sprites.spd")
-    assert parseSpd(first(data, 100)).isErr()
-    assert parseSpd(first(data, 3 + 64 * 0 + 63)).isErr()
-    assert parseSpd(first(data, 3)).isErr()
+    assert parseSpd(first(data, 100)) is Err(_)
+    assert parseSpd(first(data, 3 + 64 * 0 + 63)) is Err(_)
+    assert parseSpd(first(data, 3)) is Err(_)
 
 { ---------------------------------------------------------- SpritePad 1.x .spr }
 
@@ -580,6 +580,6 @@ test "V5 to .spr"
     assert length(files.spr) = 64 * length(p.sprites) and length(files.inf) = 3
 
 test "spr errors"
-    assert parseSpr([]).isErr()
-    assert parseSpr(zeros(100)).isErr()
-    assert parseSpr(zeros(64 * 257)).isErr()
+    assert parseSpr([]) is Err(_)
+    assert parseSpr(zeros(100)) is Err(_)
+    assert parseSpr(zeros(64 * 257)) is Err(_)

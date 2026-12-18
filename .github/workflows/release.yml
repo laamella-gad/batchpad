@@ -9,9 +9,8 @@ on:
   workflow_dispatch:   # build and test only; the release step needs a tag
 
 env:
-  # The Turbo Pasthon commit the port is built with: newer than its latest release, whose
-  # compiler lacks Path, Zlib in Pasthon and more. Move it on when the port needs to.
-  PASTHON_REF: beda20ae63114e7b00835c4aa56fcb76066ce168
+  # The Turbo Pasthon release the port is built with. Move it on when the port needs to.
+  PASTHON_REF: v0.13
 
 jobs:
   build:

@@ -18,7 +18,7 @@ function asmOf(l: SourceListing, d: Dialect, o: SourceOptions): String
     return ofBytes(toAsm(l, d, "", o).value())
 
 function has(text, piece: String): Boolean
-    return find(text, part: piece).isSome()
+    return find(text, part: piece) is Some(_)
 
 test "asm: the tags of the tiles in every dialect"
     let o := SourceOptions(parts: ["tile-tags"], prefix: "p_")
@@ -87,7 +87,7 @@ test "C: an address puts the part in a region of its size"
     let text := ofBytes(made.source)
     assert has(text, "\n#pragma region(reg_map_data, 0xc000, 0xc012, , , \{sec_map_data})\n")
     let late := SourceOptions(parts: ["map"], org: [PartAddress(part: "map", address: $FFFE)])
-    assert toC(listing(charPad(), late).value(), "", sourceName: "-", o: late).isErr()
+    assert toC(listing(charPad(), late).value(), "", sourceName: "-", o: late) is Err(_)
 
 test "sprites: a label per image, lists per animation"
     let p := spritePad()

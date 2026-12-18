@@ -3,7 +3,7 @@ unit Spm
 { Spritemate project files (.spm), as sprite projects. The layout is described in
   docs/spritepad.md. }
 
-uses Encoding, Json, Spd, Strings
+uses Encoding, Json, JsonRead, Spd, Strings
 
 const
     { `version` of a project read from a Spritemate `.spm`. }
@@ -14,34 +14,34 @@ const
 
 { A pen of a pixel: 0 to 3, or in files of old Spritemates "t", "i", "m1", "m2". }
 function pen(j: JsonValue, what: String): Result[Integer, String]
-    let named := case asString(j).getOr("") of
+    let named := case textOf(j).getOr("") of
         "t": 0
         "i": 1
         "m1": 2
         "m2": 3
         else: -1
-    let n := asInteger(j).getOr(named)
+    let n := integerOf(j).getOr(named)
     if n < 0 or n > 3 then
         return Err("{what}: not a pen: {toString(j)}")
     return Ok(n)
 
 function colourOf(j: JsonValue, what: String): Result[Byte, String]
-    let n := asInteger(j).getOr(-1)
+    let n := integerOf(j).getOr(-1)
     if n < 0 or n > 15 then
         return Err("{what} must be 0 to 15, not {toString(j)}")
     return Ok(Byte(n))
 
 { The shared colour `key`, which old files call `oldKey`. }
 function sharedColour(colors: JsonValue, key, oldKey: String): Result[Byte, String]
-    let new := field(colors, key)
-    let j := if isNull(new) then field(colors, oldKey) else new
+    let new := member(colors, key)
+    let j := if isNull(new) then member(colors, oldKey) else new
     if isNull(j) then
         return Err("no colour {key} in colors")
     return colourOf(j, "colour {key}")
 
 { `bit` when the member `key` is true. }
 function flagBit(j: JsonValue, key: String, bit: Byte): Byte
-    return if asBoolean(field(j, key)).getOr(false) then bit else 0
+    return if booleanOf(member(j, key)).getOr(false) then bit else 0
 
 { The pen number and the bits of a pixel pair are different: pen 1 is the sprite's colour
   (bits 10), pen 2 the first shared one (01). The same list turns them back. }
@@ -55,12 +55,12 @@ function parseSprite(j: JsonValue, i: Integer): Result[Sprite, String]
     let what := "sprite {i}"
     if not (j is JsonObject(_)) then
         return Err("{what} is not an object")
-    var s := Sprite(attributes: try colourOf(field(j, "color"), "{what} colour"))
+    var s := Sprite(attributes: try colourOf(member(j, "color"), "{what} colour"))
     let wide := flagBit(j, "double_x", bit: $20)
     let high := flagBit(j, "double_y", bit: $40)
     let modes := flagBit(j, "multicolor", bit: $80) or flagBit(j, "overlay", bit: $10)
     s.attributes := s.attributes or wide or high or modes
-    let rows := items(field(j, "pixels"))
+    let rows := items(member(j, "pixels"))
     if length(rows) <> 21 then
         return Err("{what} needs 21 rows of pixels")
     for y := 0 to 20 do
@@ -88,12 +88,12 @@ export function parseSpm(data: List[Byte]): Result[SpriteProject, String]
     if parsed is Err(message) then
         return Err("not a Spritemate project: {message}")
     let j := parsed.value()
-    let colors := field(j, "colors")
-    if not (field(j, "sprites") is JsonArray(_)) then
+    let colors := member(j, "colors")
+    if not (member(j, "sprites") is JsonArray(_)) then
         return Err("not a Spritemate project (no sprites)")
     if not (colors is JsonObject(_)) then
         return Err("not a Spritemate project (no colors)")
-    let sprites := items(field(j, "sprites"))
+    let sprites := items(member(j, "sprites"))
     if length(sprites) = 0 then
         return Err("a Spritemate project without sprites")
     if length(sprites) > 1024 then

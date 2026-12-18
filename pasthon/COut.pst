@@ -102,9 +102,7 @@ function emit(var w: Writer, b: Block): Result[Integer, String]
         add(var w.data, "// {c}")
     if length(b.pointers) > 0 then
         { The tile event jump table: function pointers. }
-        var functions: List[String] := []
-        for l in b.pointers do
-            add(var functions, try eventFunction(var w, l))
+        let functions := for l in b.pointers do try eventFunction(var w, l)
         let full := try define(var w, b.label)
         let count := length(functions)
         table(var w, "void (* const {full}[{count}])(void)", rowsOfFour(functions))
@@ -156,7 +154,7 @@ function openSection(
     let b := blocks[i]
     var count := sizeInC(b)
     for j := i + 1 to length(blocks) - 1 do
-        if not continues(b, next: blocks[j]) or isSome(addressFor(o, blocks[j].part)) then
+        if not continues(b, next: blocks[j]) or addressFor(o, blocks[j].part) is Some(_) then
             break
         inc(var count, sizeInC(blocks[j]))
     let stop := address + count
@@ -187,14 +185,14 @@ function emitAll(var w: Writer, blocks: List[Block], o: SourceOptions): Result[I
     for i := 0 to length(blocks) - 1 do
         let address := addressFor(o, blocks[i].part)
         if first is Some(f) then
-            if isSome(address) or not continues(blocks[f], next: blocks[i]) then
+            if address is Some(_) or not continues(blocks[f], next: blocks[i]) then
                 closeSection(var w)
                 first := None
         if address is Some(a) then
             _ := try openSection(var w, blocks, i, address: a, o: o)
             first := Some(i)
         _ := try emit(var w, blocks[i])
-    if isSome(first) then
+    if first is Some(_) then
         closeSection(var w)
     return Ok(0)
 

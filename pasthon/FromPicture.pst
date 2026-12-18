@@ -102,9 +102,7 @@ function readMasks(data: List[Byte], h: BmpHeader): Result[List[Integer], String
             if h.bits < 16 or h.bits = 24 then
                 return Err("bit fields need 16 or 32 bits per pixel")
             let at := if h.headerSize >= 52 then 54 else 14 + h.headerSize
-            var masks: List[Integer] := []
-            for i := 0 to 2 do
-                add(var masks, try lowFirst(data, at + 4 * i, count: 4))
+            let masks := for i := 0 to 2 do try lowFirst(data, at + 4 * i, count: 4)
             return Ok(masks)
         1, 2:
             return Err("the BMP is RLE compressed; save it uncompressed")
@@ -464,10 +462,7 @@ type
         distances: List[Integer]
 
 function distancesIn(palette: Palette): List[Integer]
-    var distances: List[Integer] := []
-    for a in palette do
-        for b in palette do
-            add(var distances, distance(a, b))
+    let distances := for a in palette for b in palette do distance(a, b)
     return distances
 
 { The `w` x `h` pixels at x0,y0; outside the picture `back`. }

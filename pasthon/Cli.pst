@@ -74,7 +74,7 @@ function parseArea(s: String): Result[Option[Area], Failure]
     if s = "" then
         return Ok(None)
     let numbers := for part in split(s, separator: ",") do parseInteger(part)
-    if length(numbers) <> 4 or any(iter(numbers), n => isErr(n)) then
+    if length(numbers) <> 4 or any(iter(numbers), n => n is Err(_)) then
         return badUsage("--area must be X,Y,W,H, not {s}")
     let n := for r in numbers do r.value()
     return Ok(Some(Area(x: n[0], y: n[1], width: n[2], height: n[3])))
@@ -212,7 +212,7 @@ function addPart(
     input: String,
 ): Result[Integer, Failure]
     let part := spec.part
-    let address := if isSome(spec.address) then spec.address else common
+    let address := if spec.address is Some(_) then spec.address else common
     if part = "tile-names" or part = "tile-events" then
         return badUsage("{part} is only written by asm and c")
     let isKnown := (
@@ -221,8 +221,8 @@ function addPart(
     )
     if not isKnown then
         return badUsage("unknown part: {part}")
-    let hasY := isSome(find(spec.path, part: "\{y}"))
-    let hasX := isSome(find(spec.path, part: "\{x}"))
+    let hasY := find(spec.path, part: "\{y}") is Some(_)
+    let hasX := find(spec.path, part: "\{x}") is Some(_)
     if startsWith(part, prefix: "submaps") and (hasX or hasY) then
         case project of
             Project(c):
@@ -258,7 +258,7 @@ function projectFormat(p: Parsed, output: String): Result[String, Failure]
             ".spd": return Ok("spd5")
             else: return badUsage("can't tell the output format from {output}; use --to")
     let kind := slice(format, 0, min(3, byteLength(format)))
-    if (kind <> "ctm" and kind <> "spd") or isNone(formatVersion(format, prefix: kind)) then
+    if (kind <> "ctm" and kind <> "spd") or formatVersion(format, prefix: kind) is None then
         return badUsage("unknown output format: {format}")
     return Ok(format)
 

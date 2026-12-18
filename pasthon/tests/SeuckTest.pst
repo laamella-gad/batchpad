@@ -77,22 +77,22 @@ test "pads to 127 sprites, refuses more"
     assert (for i := 2 + 64 * 5 to 2 + 64 * 6 - 1 do s[i]) = (for i := 1 to 64 do Byte(0))
     p.sprites := concat(all, [Sprite()])
     assert length(p.sprites) = 128
-    assert seuckA(p).isErr()
+    assert seuckA(p) is Err(_)
     p.sprites := []
-    assert seuckA(p).isErr()
+    assert seuckA(p) is Err(_)
 
 test "what SEUCK can't hold is left out"
     var p := spritesA()
     p.sprites[0].attributes := p.sprites[0].attributes or $60
     var leftOut: List[String] := []
     _ := toSeuckA(p, var leftOut)
-    assert length(leftOut) = 1 and find(leftOut[0], part: "expansion").isSome()
+    assert length(leftOut) = 1 and find(leftOut[0], part: "expansion") is Some(_)
     leftOut := []
     _ := toSeuckA(spritesA(), var leftOut)
     assert length(leftOut) = 0
 
 test "wrong size"
-    assert parseSeuckA(for i := 1 to 100 do Byte(0)).isErr()
+    assert parseSeuckA(for i := 1 to 100 do Byte(0)) is Err(_)
 
 { ------------------------------------------------------- SEUCK backgrounds (.B) }
 
@@ -135,24 +135,24 @@ test "refusals say what doesn't fit"
     let p := backgroundB()
     var q := p
     q.colouring := ColouringMethod.PerChar
-    assert seuckB(q).isErr()
+    assert seuckB(q) is Err(_)
     q := p
     q.tiles := first(p.tiles, 100)
-    assert seuckB(q).isErr()
+    assert seuckB(q) is Err(_)
     q := p
     q.chars := first(p.chars, 253)
-    assert seuckB(q).isErr()
+    assert seuckB(q) is Err(_)
     q := p
     q.mapHeight := 511
-    assert seuckB(q).isErr()
+    assert seuckB(q) is Err(_)
     q := p
     q.tileWidth := 4
-    assert seuckB(q).isErr()
+    assert seuckB(q) is Err(_)
     q := p
     q.map[0] := 256
-    assert seuckB(q).isErr()
-    assert seuckB(p, sideways: true).isErr()
-    assert parseSeuckB(for i := 1 to 9595 do Byte(0)).isErr()
+    assert seuckB(q) is Err(_)
+    assert seuckB(p, sideways: true) is Err(_)
+    assert parseSeuckB(for i := 1 to 9595 do Byte(0)) is Err(_)
 
 test "sideways pads fewer tiles and chars"
     var p := sidewaysB()
@@ -206,7 +206,7 @@ test "a name that is not 'C64File' is not a .P00"
       `injectSeuck` takes it for a bare file of the wrong size. }
     let data := concat(toBytes("C64Fyle\0"), for i := 1 to 30 do Byte(0))
     assert not isP00(data)
-    assert injectSeuck(data, None, background: None).isErr()
+    assert injectSeuck(data, None, background: None) is Err(_)
 
 test "the background and sprites inside a .I are the .B and .A"
     let all := allData()
@@ -222,8 +222,8 @@ test "the background and sprites inside a .I are the .B and .A"
     assert colour(sprites.sprites[0]) = 5
 
 test "a .I of another size is refused"
-    assert parseSeuckIBackground(for i := 1 to 100 do Byte(0)).isErr()
-    assert parseSeuckISprites(for i := 1 to 100 do Byte(0)).isErr()
+    assert parseSeuckIBackground(for i := 1 to 100 do Byte(0)) is Err(_)
+    assert parseSeuckISprites(for i := 1 to 100 do Byte(0)) is Err(_)
 
 test "inject: what a game holds goes back in unchanged"
     var game := allData()
@@ -278,9 +278,9 @@ test "inject into a .P00 keeps its header"
     assert first(res, P00HeaderSize) = header
     assert res[P00HeaderSize + 2 + $C000 - $900] = $55
     { holds a .A }
-    assert injectSeuck(fileBytes("sprites.P00"), Some(a), background: None).isErr()
-    assert injectSeuck(first(game, 101), Some(a), background: None).isErr()
+    assert injectSeuck(fileBytes("sprites.P00"), Some(a), background: None) is Err(_)
+    assert injectSeuck(first(game, 101), Some(a), background: None) is Err(_)
 
 test "inject refuses a .A of the wrong size"
     let a := fileBytes("sprites.A")
-    assert injectSeuck(allData(), Some(first(a, 11)), background: None).isErr()
+    assert injectSeuck(allData(), Some(first(a, 11)), background: None) is Err(_)

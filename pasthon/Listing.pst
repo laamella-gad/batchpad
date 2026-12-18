@@ -204,7 +204,7 @@ function checkOnce(parts: List[String], i: Integer): Result[Integer, String]
 
 procedure blank(var h: List[HeadLine], count: Integer := 1)
     for i := 1 to count do
-        add(var h, BlankLine())
+        add(var h, BlankLine)
 
 procedure comment(var h: List[HeadLine], text: String)
     add(var h, CommentLine(text))
@@ -287,7 +287,7 @@ function cellPieces(p: Project, part: String, o: BinOptions): Result[List[List[B
 { A block per sub-map, with labels as in CharPad's text export of sub-maps; `--org submaps`
   gives an address to the first one only. }
 function subMapBlocks(p: Project, o: BinOptions): Result[List[Block], String]
-    if isSome(o.area) then
+    if o.area is Some(_) then
         return Err("--area is for map, not submaps")
     let s := try subMaps(p)
     var blocks: List[Block] := []

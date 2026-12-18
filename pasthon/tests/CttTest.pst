@@ -72,24 +72,24 @@ test "V9 to V8 drops the key map, V8 to V9 keeps the rest"
 
 test "errors"
     let good := fileBytes("ctt9/text-mc-tiles")
-    assert parseCtt([67, 84, 77, 9]).isErr()
+    assert parseCtt([67, 84, 77, 9]) is Err(_)
     var wrongVersion := good
     wrongVersion[3] := 7
-    assert parseCtt(wrongVersion).isErr()
-    assert parseCtt(collect(take(iter(good), length(good) - 1))).isErr()
-    assert parseCtt(concat(good, [0])).isErr()
+    assert parseCtt(wrongVersion) is Err(_)
+    assert parseCtt(collect(take(iter(good), length(good) - 1))) is Err(_)
+    assert parseCtt(concat(good, [0])) is Err(_)
     var noMarker := good
     noMarker[18] := 0
-    assert parseCtt(noMarker).isErr()
+    assert parseCtt(noMarker) is Err(_)
     var mode := good
     mode[4] := 5
-    assert parseCtt(mode).isErr()
+    assert parseCtt(mode) is Err(_)
     { a C64 project can't be written as it is, nor a TED one as CTM }
     var left: List[String] := []
     let c64 := toC64(project("ctt9/text-mc-tiles"))
-    assert toCtt(c64, 9, var left).isErr()
-    assert toCtm(project("ctt9/text-mc-tiles"), 9, var left).isErr()
-    assert toCtt(project("ctt9/text-mc-tiles"), 7, var left).isErr()
+    assert toCtt(c64, 9, var left) is Err(_)
+    assert toCtm(project("ctt9/text-mc-tiles"), 9, var left) is Err(_)
+    assert toCtt(project("ctt9/text-mc-tiles"), 7, var left) is Err(_)
 
 test "TED palette"
     assert tedColour(0) = $000000
@@ -109,8 +109,8 @@ test "to C64 colours"
       chroma: $1c is the flag and colour 4 (purple) }
     assert p.tiles[0].colours[0] = 12
     var left: List[String] := []
-    assert toCtm(p, 10, var left).isErr()
-    assert toCtm(p, 9, var left).isOk()
+    assert toCtm(p, 10, var left) is Err(_)
+    assert toCtm(p, 9, var left) is Ok(_)
 
 test "to C64 and back: black, white and the multicolour flag"
     var p := project("ctt9/text-mc-tiles")

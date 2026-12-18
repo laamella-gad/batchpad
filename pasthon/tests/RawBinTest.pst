@@ -43,7 +43,7 @@ function part(p: Project, name: String, o: BinOptions := BinOptions()): List[Byt
     return binPart(p, name, o).value()
 
 function fails(p: Project, name: String, o: BinOptions := BinOptions()): Boolean
-    return binPart(p, name, o).isErr()
+    return binPart(p, name, o) is Err(_)
 
 function area(x, y, width, height: Integer): BinOptions
     return BinOptions(area: Some(Area(x: x, y: y, width: width, height: height)))
@@ -125,7 +125,7 @@ test "sub-maps"
     p.flexiGrid := FlexiGrid(width: 1, height: 3)
     assert binSubMap(p, 0, x: 4, part: "submaps-hi", o: cells(CellFormat.Bits12)) = Ok([$00, $10])
     assert part(p, "submaps-hi", cells(CellFormat.Bits16)) = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
-    assert binSubMap(p, 1, x: 0, part: "submaps").isErr()
+    assert binSubMap(p, 1, x: 0, part: "submaps") is Err(_)
 
 test "sub-maps the flexi-grid can't make"
     var p := charProject()
@@ -216,5 +216,5 @@ test "animations"
     let p := spriteProject()
     assert binPart(p, "sprite-anims") = Ok([0, 1, 1, 1, 4, 9, $80, $90])
     assert binPart(p, "sprite-anims", cells(CellFormat.Word)) = Ok([0, 0, 1, 0, 1, 0, 1, 0, 4, 9, $80, $90])
-    assert binPart(p, "sprite-anims", cells(CellFormat.Bits16)).isErr()
+    assert binPart(p, "sprite-anims", cells(CellFormat.Bits16)) is Err(_)
     assert binPart(p, "tile-anims") = Ok([])

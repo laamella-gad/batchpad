@@ -93,24 +93,24 @@ test "PNGs saved by ImageMagick 6.9"
 
 test "PNG refusals"
     let good := fileBytes("png/mc24.png")
-    assert parsePng(toBytes("GIF89a")).isErr()
-    assert parsePicture(toBytes("GIF89a")).isErr()
+    assert parsePng(toBytes("GIF89a")) is Err(_)
+    assert parsePicture(toBytes("GIF89a")) is Err(_)
     { ends early }
-    assert parsePng(for i := 0 to 39 do good[i]).isErr()
+    assert parsePng(for i := 0 to 39 do good[i]) is Err(_)
     { colour type 5 }
     var bad := good
     bad[8 + 8 + 9] := 5
-    assert parsePng(bad).isErr()
+    assert parsePng(bad) is Err(_)
     { 3 bits }
     bad := good
     bad[8 + 8 + 8] := 3
-    assert parsePng(bad).isErr()
+    assert parsePng(bad) is Err(_)
 
 test "what we write reads back"
     let mc := ctmPreview("mctext_pertile")
     assert quantised(parseBmp(toBmp(mc, Vice)).value(), Vice) = Ok(mc)
     assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).value(), Vice, scale: 3) = Ok(mc)
-    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).value(), Vice, scale: 5).isErr()
+    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).value(), Vice, scale: 5) is Err(_)
 
 test "8 and 16 bits, top row first"
     { 2 x 2: red, white / black, cyan; 8 bit rows padded to 4 bytes }
@@ -153,15 +153,15 @@ test "8 and 16 bits, top row first"
 
 test "refusals"
     let pal: List[Byte] := [0, 0, 0, 0, $FF, $FF, $FF, 0]
-    assert parseBmp(toBytes("GIF89a")).isErr()
+    assert parseBmp(toBytes("GIF89a")) is Err(_)
     { RLE }
-    assert parseBmp(windows(2, h: 2, bpp: 8, compression: 1, extra: [], palette: pal, pixels: [0, 0, 0, 0])).isErr()
+    assert parseBmp(windows(2, h: 2, bpp: 8, compression: 1, extra: [], palette: pal, pixels: [0, 0, 0, 0])) is Err(_)
     { short }
-    assert parseBmp(windows(2, h: 2, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [0, 0])).isErr()
+    assert parseBmp(windows(2, h: 2, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [0, 0])) is Err(_)
     { colour 5 }
-    assert parseBmp(windows(2, h: 1, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [5, 0, 0, 0])).isErr()
+    assert parseBmp(windows(2, h: 1, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [5, 0, 0, 0])) is Err(_)
     { 2 bits }
-    assert parseBmp(windows(2, h: 1, bpp: 2, compression: 0, extra: [], palette: pal, pixels: [0, 0, 0, 0])).isErr()
+    assert parseBmp(windows(2, h: 1, bpp: 2, compression: 0, extra: [], palette: pal, pixels: [0, 0, 0, 0])) is Err(_)
 
 { ------------------------------------------------------------ pictures to projects }
 
@@ -226,8 +226,8 @@ test "tiles from a tileset picture"
     assert t.mapWidth = 2 and t.mapHeight = 1 and t.map = [0, 1]
     assert length(t.tiles) = 2 and t.tiles[0].cells = [0, 1] and t.tiles[1].cells = [1, 1]
     assert preview(t, "map", 0) = preview(q, "map", 0)
-    assert intoTiles(q, 3, height: 1).isErr()
+    assert intoTiles(q, 3, height: 1) is Err(_)
 
 test "only text modes"
     let base := Project(displayMode: DisplayMode.EcmText)
-    assert charsFromPicture(newPicture(8, height: 8, fill: 0), base, [false, false, false], Vice).isErr()
+    assert charsFromPicture(newPicture(8, height: 8, fill: 0), base, [false, false, false], Vice) is Err(_)

@@ -145,7 +145,7 @@ function subMapCells(p: Project, s: SubMaps, y: Integer, x: Integer): List[UInt1
     return areaCells(p.map, width: p.mapWidth, a: area)
 
 function needsWholeMap(o: BinOptions): Result[Integer, String]
-    return if isSome(o.area) then Err("--area is for map, not submaps") else Ok(0)
+    return if o.area is Some(_) then Err("--area is for map, not submaps") else Ok(0)
 
 { One sub-map, `part` being `submaps`, `submaps-lo` or `submaps-hi`. }
 export function binSubMap(

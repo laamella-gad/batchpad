@@ -43,9 +43,9 @@ function isTiled(name: String, data: List[Byte]): Boolean
         return true
     let first := firstByte(data)
     if Integer(first) = LessThan then
-        return isSome(find(ofBytes(data), part: "<map"))
+        return find(ofBytes(data), part: "<map") is Some(_)
     if Integer(first) = OpenBrace and endsWith(name, suffix: ".json") then
-        return isSome(find(ofBytes(data), part: "\"layers\""))
+        return find(ofBytes(data), part: "\"layers\"") is Some(_)
     return false
 
 { The format of `data`, read from `path`: one of the names of `--input-format`. }
@@ -107,7 +107,7 @@ function readProject(
     var found: Result[String, String] := Ok(format)
     if format = "" then
         found := detected(path, data)
-    if isSome(screen) and getOr(found, "") <> "petmate" then
+    if screen is Some(_) and getOr(found, "") <> "petmate" then
         return Err("screen is a setting of Petmate workspaces only")
     let kind := try found
     case kind of

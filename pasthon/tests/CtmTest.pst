@@ -42,7 +42,7 @@ function project(name: String): Project
 { What writing `p` as `version` leaves out. }
 function leftOutOf(p: Project, version: Integer): List[String]
     var leftOut: List[String] := []
-    assert toCtm(p, version, var leftOut).isOk()
+    assert toCtm(p, version, var leftOut) is Ok(_)
     return leftOut
 
 function refusal(p: Project, version: Integer): String
@@ -131,7 +131,7 @@ function oneOfEach(attribute: Byte): List[Byte]
 
 function refused(p: Project, version: Integer): Boolean
     var leftOut: List[String] := []
-    return toCtm(p, version, var leftOut).isErr()
+    return toCtm(p, version, var leftOut) is Err(_)
 
 { `p` written as `version` and read again. }
 function again(p: Project, version: Integer): Project
@@ -479,20 +479,20 @@ test "V9 ECM text, per project, key map"
     checkNoTiles(p)
 
 test "V9 read errors"
-    assert parseCtm([$43, $54, $58, 9]).isErr()
-    assert parseCtm([$43, $54, $4D, 3]).isErr()
-    assert parseCtm(v9(0, 0, 0, [$DA])).isErr()
-    assert parseCtm(v9(5, 0, 0, [])).isErr()
-    assert parseCtm(v9(0, 3, 0, [])).isErr()
+    assert parseCtm([$43, $54, $58, 9]) is Err(_)
+    assert parseCtm([$43, $54, $4D, 3]) is Err(_)
+    assert parseCtm(v9(0, 0, 0, [$DA])) is Err(_)
+    assert parseCtm(v9(5, 0, 0, [])) is Err(_)
+    assert parseCtm(v9(0, 3, 0, [])) is Err(_)
     let file := v9(0, 0, 0, oneOfEach(0))
-    assert parseCtm(file).isOk()
-    assert parseCtm(concat(file, [0])).isErr()
+    assert parseCtm(file) is Ok(_)
+    assert parseCtm(concat(file, [0])) is Err(_)
 
 test "writing a CTM file with writeOutputs reads back the same"
     let p := project("ctm9/mctext_pertile")
     let dir := tempFolder()
     let name := "{resolve(dir, rest: "batchpad_tctm.ctm")}"
-    assert writeOutputs([Output(path: name, data: written(p, 9))], always: true).isOk()
+    assert writeOutputs([Output(path: name, data: written(p, 9))], always: true) is Ok(_)
     assert parseCtm(readWhole(name).value()) = Ok(p)
     removeFolder(dir, name)
 
@@ -613,12 +613,12 @@ test "V8 read errors"
     let data := fileBytes("ctm8/mcbitmap_pertile")
     var bad := data
     bad[4] := 5
-    assert parseCtm(bad).isErr()
+    assert parseCtm(bad) is Err(_)
     bad := data
     bad[5] := 3
-    assert parseCtm(bad).isErr()
-    assert parseCtm(concat(data, [0])).isErr()
-    assert parseCtm(first(data, 40)).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(concat(data, [0])) is Err(_)
+    assert parseCtm(first(data, 40)) is Err(_)
 
 { ------------------------------------------------------------------------------- V5 }
 
@@ -674,12 +674,12 @@ test "V5 errors and refusals"
     let data := fileBytes("ctm5/mctext_pertile")
     var bad := data
     bad[8] := 3
-    assert parseCtm(bad).isErr()
-    assert parseCtm(concat(data, [0])).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(concat(data, [0])) is Err(_)
     bad := fileBytes("ctm5/mctext_expanded")
     { 7 chars are not 2 tiles of 4 }
     bad[10] := 6
-    assert parseCtm(bad).isErr()
+    assert parseCtm(bad) is Err(_)
     var p := project("ctm7/ecm_perproject_notiles")
     assert refused(p, 5)
     p.displayMode := DisplayMode.MulticolourBitmap
@@ -763,11 +763,11 @@ test "V1: bigger tiles are cut"
 
 test "V1 errors and refusals"
     let data := fileBytes("ctm1/mctext_project")
-    assert parseCtm(concat(data, [0])).isErr()
+    assert parseCtm(concat(data, [0])) is Err(_)
     var bad := data
     bad[8] := 3
-    assert parseCtm(bad).isErr()
-    assert parseCtm(first(data, 50)).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(first(data, 50)) is Err(_)
     { no tiles }
     assert refused(project("ctm7/hirestext_perchar_notiles"), 1)
 
@@ -797,18 +797,18 @@ test "V2: tile colours are cut to the low nibble, method 2 is an error"
     data[length(data) - p.mapWidth * p.mapHeight - length(p.tiles)] := $1B
     assert parseCtm(data).value().tiles[0].colours[0] = $0B
     data[8] := 2
-    assert parseCtm(first(data, length(data) - 1)).isErr()
+    assert parseCtm(first(data, length(data) - 1)) is Err(_)
     data[8] := 3
-    assert parseCtm(data).isErr()
+    assert parseCtm(data) is Err(_)
 
 test "V2 errors and refusals"
     let data := fileBytes("ctm2/mctext_pertile")
-    assert parseCtm(concat(data, [0])).isErr()
+    assert parseCtm(concat(data, [0])) is Err(_)
     var bad := data
     { tile size }
     bad[17] := 0
-    assert parseCtm(bad).isErr()
-    assert parseCtm(first(data, 50)).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(first(data, 50)) is Err(_)
     assert refused(project("ctm7/hirestext_perchar_notiles"), 2)
 
 { ------------------------------------------------------------------------------- V3 }
@@ -857,13 +857,13 @@ test "V3 errors and refusals"
     let data := fileBytes("ctm3/mctext_pertile")
     var bad := data
     bad[8] := 3
-    assert parseCtm(bad).isErr()
-    assert parseCtm(concat(data, [0])).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(concat(data, [0])) is Err(_)
     bad := data
     { tile size }
     bad[17] := 0
-    assert parseCtm(bad).isErr()
-    assert parseCtm(first(data, 50)).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(first(data, 50)) is Err(_)
     assert refused(project("ctm7/hirestext_perchar_notiles"), 3)
 
 { ------------------------------------------------------------------------------- V4 }
@@ -908,12 +908,12 @@ test "V4 errors and refusals"
     let data := fileBytes("ctm4/mctext_pertile")
     var bad := data
     bad[8] := 3
-    assert parseCtm(bad).isErr()
-    assert parseCtm(concat(data, [0])).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(concat(data, [0])) is Err(_)
     bad := data
     { tile width }
     bad[13] := 0
-    assert parseCtm(bad).isErr()
+    assert parseCtm(bad) is Err(_)
     { A char map has no V4 form. }
     assert refused(project("ctm7/hirestext_perchar_notiles"), 4)
     var p := project("ctm7/mctext_pertile")
@@ -965,8 +965,8 @@ test "V6 errors and refusals"
     let data := fileBytes("ctm6/mctext_pertile")
     var bad := data
     bad[8] := 3
-    assert parseCtm(bad).isErr()
-    assert parseCtm(concat(data, [0])).isErr()
+    assert parseCtm(bad) is Err(_)
+    assert parseCtm(concat(data, [0])) is Err(_)
     var p := project("ctm7/ecm_perproject_notiles")
     assert refused(p, 6)
     p.displayMode := DisplayMode.HiresBitmap
@@ -1007,13 +1007,13 @@ test "V7 ECM text, per project, no tiles"
 
 test "V7 read errors"
     { no bitmap modes in V7 }
-    assert parseCtm(v7(3, 0, 0, [])).isErr()
-    assert parseCtm(v7(0, 3, 0, [])).isErr()
-    assert parseCtm(v7(0, 0, 0, [$DA])).isErr()
+    assert parseCtm(v7(3, 0, 0, [])) is Err(_)
+    assert parseCtm(v7(0, 3, 0, [])) is Err(_)
+    assert parseCtm(v7(0, 0, 0, [$DA])) is Err(_)
     let file := v7(0, 0, 0, oneOfEach($5A))
     let p := parseCtm(file).value()
     assert p.chars[0].material = 5 and p.chars[0].colours[0] = 10
-    assert parseCtm(concat(file, [0])).isErr()
+    assert parseCtm(concat(file, [0])) is Err(_)
 
 test "V9 to V7"
     { Keeps what V7 holds, drops the key map and the flexi-grid. }
@@ -1090,10 +1090,10 @@ test "without tiles: a flexi-grid in tiles is in map cells now"
 test "without tiles: no tiles, nothing changes; bad numbers are errors"
     var p := tiled(ColouringMethod.PerProject)
     p.map[1] := 2
-    assert withoutTiles(p).isErr()
+    assert withoutTiles(p) is Err(_)
     p := tiled(ColouringMethod.PerProject)
     p.tiles[0].cells[0] := 3
-    assert withoutTiles(p).isErr()
+    assert withoutTiles(p) is Err(_)
     let q := Project(version: 9, chars: [CharDef()], map: [0], mapWidth: 1, mapHeight: 1)
     let r := withoutTiles(q).value()
     assert r.map = [0] and r.mapWidth = 1

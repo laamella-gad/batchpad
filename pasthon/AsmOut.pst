@@ -80,7 +80,7 @@ procedure tileName(var w: Writer, name: List[Byte])
 
 { Sizes, and addresses when `--org` gives them. }
 function header(var w: Writer, blocks: List[Block], o: SourceOptions): Result[Integer, String]
-    let hasAddress := any(iter(blocks), b => isSome(addressFor(o, b.part)))
+    let hasAddress := any(iter(blocks), b => addressFor(o, b.part) is Some(_))
     line(var w)
     line(var w)
     comment(var w, "Data block {if hasAddress then "addresses and " else ""}sizes...")
@@ -101,7 +101,7 @@ function body(var w: Writer, b: Block, o: SourceOptions): Result[Integer, String
         for c in b.comments do
             comment(var w, c)
         line(var w)
-    if isSome(addressFor(o, b.part)) then
+    if addressFor(o, b.part) is Some(_) then
         let org := if w.dialect = Dialect.Ca65 then ".org" else "* ="
         line(var w, "{org} {w.prefix}addr_{b.label}")
     _ := try label(var w, b.label)

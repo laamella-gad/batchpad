@@ -148,32 +148,32 @@ test "CharPad import errors"
     var parts: PartFiles := [:]
     let none := ImportOptions()
     let tiles := ImportOptions(tileWidth: 2, tileHeight: 1)
-    assert importCtm(parts, none, importedCtm()).isErr()  { no chars }
+    assert importCtm(parts, none, importedCtm()) is Err(_)  { no chars }
     parts["chars"] := zeros(12)
-    assert importCtm(parts, none, importedCtm()).isErr()  { half a char }
+    assert importCtm(parts, none, importedCtm()) is Err(_)  { half a char }
     parts["chars"] := zeros(16)
     parts["char-attribs"] := [1]
-    assert importCtm(parts, none, importedCtm()).isErr()  { one per char }
+    assert importCtm(parts, none, importedCtm()) is Err(_)  { one per char }
     remove(var parts, "char-attribs")
     parts["char-attribs-l2"] := [1, 2]
-    assert importCtm(parts, none, importedCtm()).isErr()  { not a bitmap mode }
+    assert importCtm(parts, none, importedCtm()) is Err(_)  { not a bitmap mode }
     remove(var parts, "char-attribs-l2")
     parts["tiles"] := [0, 1, 1]
-    assert importCtm(parts, none, importedCtm()).isErr()  { no --tile-size }
-    assert importCtm(parts, tiles, importedCtm()).isErr()  { half a tile }
+    assert importCtm(parts, none, importedCtm()) is Err(_)  { no --tile-size }
+    assert importCtm(parts, tiles, importedCtm()) is Err(_)  { half a tile }
     parts["tiles"] := [0, 1]
     parts["tile-attribs"] := [1, 2]
-    assert importCtm(parts, tiles, importedCtm()).isErr()  { one per tile }
+    assert importCtm(parts, tiles, importedCtm()) is Err(_)  { one per tile }
     remove(var parts, "tile-attribs")
     parts["map"] := [0, 0, 0]
-    assert importCtm(parts, tiles, importedCtm()).isErr()  { no map size }
+    assert importCtm(parts, tiles, importedCtm()) is Err(_)  { no map size }
     let twoByTwo := ImportOptions(tileWidth: 2, tileHeight: 1, mapWidth: 2, mapHeight: 2)
-    assert importCtm(parts, twoByTwo, importedCtm()).isErr()
+    assert importCtm(parts, twoByTwo, importedCtm()) is Err(_)
     let split := ImportOptions(cells: CellFormat.Bits16, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 1)
-    assert importCtm(parts, split, importedCtm()).isErr()
+    assert importCtm(parts, split, importedCtm()) is Err(_)
     parts["colour-map"] := [0]
     let fits := ImportOptions(tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 1)
-    assert importCtm(parts, fits, importedCtm()).isErr()
+    assert importCtm(parts, fits, importedCtm()) is Err(_)
 
 { -------------------------------------------------------------- SpritePad import }
 
@@ -203,19 +203,19 @@ test "attribute styles"
 
 test "SpritePad import errors"
     var parts: PartFiles := [:]
-    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
     parts["sprites"] := zeros(65)
-    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
     parts["sprites"] := zeros(64)
     parts["sprite-attribs"] := [1, 2]
-    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
     remove(var parts, "sprite-attribs")
     parts["tile-tags"] := [1]
-    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
     parts["tiles"] := [0, 0, 0]
-    assert importSpd(parts, ImportOptions(tileWidth: 2, tileHeight: 2), importedSpd()).isErr()
+    assert importSpd(parts, ImportOptions(tileWidth: 2, tileHeight: 2), importedSpd()) is Err(_)
     parts["sprite-anims"] := [0]
-    assert importSpd(parts, ImportOptions(), importedSpd()).isErr()
+    assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
 
 { ---------------------------------------------------------------- load addresses }
 
@@ -229,4 +229,4 @@ test "load addresses: skip, detect and none"
     let odd: List[Byte] := [$20, 1, 2, 3, 4, 5, 6, 7, 8]
     assert withoutLoadAddress(odd, "detect", 8) = Ok(LoadedFile(data: odd, address: None))
     assert withoutLoadAddress(data, "none", 8) = Ok(LoadedFile(data: data, address: None))
-    assert withoutLoadAddress([1], "skip", 0).isErr()
+    assert withoutLoadAddress([1], "skip", 0) is Err(_)

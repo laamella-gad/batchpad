@@ -6,7 +6,7 @@ unit Tiled
   names. So this model is not a CharPad project; `TiledBin` turns its layers into the parts
   the binary exports write. }
 
-uses Encoding, Files, InOut, Json, Paths, Strings, Xml, Zlib
+uses Encoding, Files, InOut, Json, JsonRead, Paths, Strings, Xml, Zlib
 
 type
     export Property = record
@@ -320,13 +320,13 @@ function xmlObject(e: Element): Result[TiledObject, String]
         if o.gid < 0 or o.gid > LastGid then
             return Err("<object> gid is not a tile number: {gid}")
         add(var o.given, ObjectField.Gid)
-    if isSome(attribute(e, "name")) then
+    if attribute(e, "name") is Some(_) then
         add(var o.given, ObjectField.Name)
-    if isSome(attribute(e, "class")) or isSome(attribute(e, "type")) then
+    if attribute(e, "class") is Some(_) or attribute(e, "type") is Some(_) then
         add(var o.given, ObjectField.Class)
-    if isSome(attribute(e, "width")) then
+    if attribute(e, "width") is Some(_) then
         add(var o.given, ObjectField.Width)
-    if isSome(attribute(e, "height")) then
+    if attribute(e, "height") is Some(_) then
         add(var o.given, ObjectField.Height)
     return Ok(o)
 
@@ -363,9 +363,7 @@ function xmlCells(
     let count := layer.width * layer.height
     if encoding = "" and compression = "" then
         { The old form: a <tile gid=...> per cell. }
-        var gids: List[Integer] := []
-        for t in children(data, "tile") do
-            add(var gids, try integerOf(t, "gid") and LastGid)
+        let gids := for t in children(data, "tile") do try integerOf(t, "gid") and LastGid
         if length(gids) > 0 then
             layer.gids := try counted(gids, count, what)
             return Ok(layer)
@@ -399,9 +397,7 @@ function withXmlLayers(m: TiledMap, e: Element, prefix: String): Result[TiledMap
                     layer := try xmlCells(layer, d, m.infinite)
                 add(var m.layers, layer)
             "objectgroup":
-                var objects: List[TiledObject] := []
-                for o in children(c, "object") do
-                    add(var objects, try xmlObject(o))
+                let objects := for o in children(c, "object") do try xmlObject(o)
                 let layer := ObjectLayer(
                     name: name,
                     objects: objects,
@@ -444,25 +440,25 @@ export function parseTmx(text: String): Result[TiledMap, String]
 { ------------------------------------------------------------------------- JSON }
 
 function textOf(j: JsonValue, key: String): String
-    return asString(field(j, key)).getOr("")
+    return textOf(member(j, key)).getOr("")
 
 { The member `key` as a number; `default` when there is none. }
 function integerOf(j: JsonValue, key: String, default: Integer := 0): Result[Integer, String]
-    let value := field(j, key)
+    let value := member(j, key)
     if isNull(value) then
         return Ok(default)
-    if asInteger(value) is Some(n) then
+    if integerOf(value) is Some(n) then
         return Ok(n)
     return Err("\"{key}\" is not a number: {toString(value)}")
 
 { The member `key` as a number, 0 when it isn't one. }
 function realOf(j: JsonValue, key: String): Real
-    if field(j, key) is JsonNumber(digits) then
+    if member(j, key) is JsonNumber(digits) then
         return parseReal(digits).getOr(0.0)
     return 0.0
 
 function classOf(j: JsonValue): String
-    return asString(field(j, "class")).getOr(textOf(j, "type"))
+    return textOf(member(j, "class")).getOr(textOf(j, "type"))
 
 { The value of a property as text. }
 function valueText(j: JsonValue): String
@@ -472,7 +468,7 @@ function valueText(j: JsonValue): String
         JsonNull(_):
             return ""
         JsonNumber(digits):
-            if isNone(asInteger(j)) and parseReal(digits) is Ok(x) then
+            if integerOf(j) is None and parseReal(digits) is Ok(x) then
                 return "{x}"
             return digits
         else:
@@ -480,10 +476,10 @@ function valueText(j: JsonValue): String
 
 function jsonProperties(j: JsonValue): List[Property]
     var found: List[Property] := []
-    for p in items(field(j, "properties")) do
+    for p in items(member(j, "properties")) do
         if p is JsonObject(_) then
-            let kind := asString(field(p, "type")).getOr("string")
-            let value := valueText(field(p, "value"))
+            let kind := textOf(member(p, "type")).getOr("string")
+            let value := valueText(member(p, "value"))
             add(var found, Property(name: textOf(p, "name"), kind: kind, value: value))
     return found
 
@@ -502,7 +498,7 @@ function jsonTileset(j: JsonValue): Result[Tileset, String]
         imageWidth: try integerOf(j, "imagewidth"),
         imageHeight: try integerOf(j, "imageheight"),
     )
-    for k in items(field(j, "tiles")) do
+    for k in items(member(j, "tiles")) do
         let tile := TilesetTile(
             id: try integerOf(k, "id"),
             class: classOf(k),
@@ -531,8 +527,8 @@ function jsonObject(j: JsonValue): Result[TiledObject, String]
         template: textOf(j, "template"),
     )
     if hasMember(j, "gid") then
-        let gid := field(j, "gid")
-        o.gid := asInteger(gid).getOr(-1)
+        let gid := member(j, "gid")
+        o.gid := integerOf(gid).getOr(-1)
         if o.gid < 0 or o.gid > LastGid then
             return Err("object gid is not a tile number: {toString(gid)}")
         add(var o.given, ObjectField.Gid)
@@ -556,11 +552,11 @@ function jsonCells(
 ): Result[List[Integer], String]
     if not hasMember(j, "data") then
         return Err("{what} has no data")
-    case field(j, "data") of
+    case member(j, "data") of
         JsonArray(numbers):
             var gids: List[Integer] := []
             for v in numbers do
-                let gid := asInteger(v).getOr(-1)
+                let gid := integerOf(v).getOr(-1)
                 if gid < 0 or gid > LastGid then
                     return Err("{what}: not a tile number: {toString(v)}")
                 add(var gids, gid)
@@ -587,7 +583,7 @@ function jsonTileLayer(j: JsonValue, name: String): Result[TileLayer, String]
     )
     let encoding := textOf(j, "encoding")
     let compression := textOf(j, "compression")
-    if field(j, "chunks") is JsonArray(list) then
+    if member(j, "chunks") is JsonArray(list) then
         var chunks: List[Chunk] := []
         for c in list do
             var chunk := Chunk(
@@ -622,7 +618,7 @@ function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[
                 add(var m.layers, try jsonTileLayer(c, name))
             "objectgroup":
                 var objects: List[TiledObject] := []
-                for o in items(field(c, "objects")) do
+                for o in items(member(c, "objects")) do
                     add(var objects, try jsonObject(o))
                 let layer := ObjectLayer(
                     name: name,
@@ -631,7 +627,7 @@ function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[
                 )
                 add(var m.layers, layer)
             "group":
-                m := try withJsonLayers(m, field(c, "layers"), "{name}/")
+                m := try withJsonLayers(m, member(c, "layers"), "{name}/")
             "imagelayer":
                 add(var m.skipped, "image layer {name}")
             else:
@@ -646,12 +642,12 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
     let j := parsed.value()
     if not hasMember(j, "layers") or not hasMember(j, "tilewidth") then
         return Err("not a Tiled map (no layers or tilewidth)")
-    let orientation := asString(field(j, "orientation")).getOr("orthogonal")
+    let orientation := textOf(member(j, "orientation")).getOr("orthogonal")
     if orientation <> "orthogonal" then
         return Err("only orthogonal maps are supported, not {orientation}")
     var m := TiledMap(
         version: textOf(j, "version"),
-        infinite: asBoolean(field(j, "infinite")).getOr(false),
+        infinite: booleanOf(member(j, "infinite")).getOr(false),
         width: try integerOf(j, "width"),
         height: try integerOf(j, "height"),
         tileWidth: try integerOf(j, "tilewidth"),
@@ -659,9 +655,9 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
         properties: jsonProperties(j),
     )
     _ := try checkSize("the map", m.width, height: m.height)
-    for t in items(field(j, "tilesets")) do
+    for t in items(member(j, "tilesets")) do
         add(var m.tilesets, try jsonTileset(t))
-    return withJsonLayers(m, field(j, "layers"), "")
+    return withJsonLayers(m, member(j, "layers"), "")
 
 { --------------------------------------------------------------- the files it names }
 
@@ -725,9 +721,9 @@ function readTemplate(folder: String, name: String): Result[Template, String]
                 return Err("{what} is not valid JSON: {message}")
             Ok(j):
                 if hasMember(j, "object") then
-                    found := Some(try jsonObject(field(j, "object")))
+                    found := Some(try jsonObject(member(j, "object")))
                 if hasMember(j, "tileset") then
-                    tileset := try jsonTileset(field(j, "tileset"))
+                    tileset := try jsonTileset(member(j, "tileset"))
     if found is Some(o) then
         return Ok(Template(object: o, tileset: tileset))
     return Err("{what} has no object")
