@@ -4,23 +4,23 @@ unit Info
 
 uses Ctm, Json, RawBin, Settings, Spd, Strings, Tiled
 
-function byteList[I: Iterator[Byte]](it: I): JValue
-    return JArray(for b in it do number(Integer(b)))
+function byteList[I: Iterator[Byte]](it: I): JsonValue
+    return JsonArray(for b in it do number(Integer(b)))
 
-procedure put(var j: List[Member], key: String, value: JValue)
+procedure put(var j: List[Member], key: String, value: JsonValue)
     add(var j, Member(key: key, value: value))
 
 { What a project holds, in the order it is printed. }
-export function projectInfo(p: Project): JValue
+export function projectInfo(p: Project): JsonValue
     var j: List[Member] := []
-    put(var j, "format", JString(if p.ted then "ctt" else "ctm"))
+    put(var j, "format", JsonString(if p.ted then "ctt" else "ctm"))
     put(var j, "version", number(p.version))
-    put(var j, "mode", JString(ModeNames[Integer(p.displayMode)]))
-    put(var j, "colouring", JString(ColouringNames[Integer(p.colouring)]))
+    put(var j, "mode", JsonString(ModeNames[Integer(p.displayMode)]))
+    put(var j, "colouring", JsonString(ColouringNames[Integer(p.colouring)]))
     put(var j, "chipColours", byteList(iter(p.chipColours)))
     put(var j, "colours", byteList(iter(p.colours)))
     put(var j, "chars", number(length(p.chars)))
-    put(var j, "tileSystem", JBoolean(p.tileSystem))
+    put(var j, "tileSystem", JsonBoolean(p.tileSystem))
     put(var j, "mapWidth", number(p.mapWidth))
     put(var j, "mapHeight", number(p.mapHeight))
     if p.tileSystem then
@@ -28,11 +28,11 @@ export function projectInfo(p: Project): JValue
         put(var j, "tileWidth", number(p.tileWidth))
         put(var j, "tileHeight", number(p.tileHeight))
     if length(p.triggers) > 0 then
-        put(var j, "triggerMap", JBoolean(true))
+        put(var j, "triggerMap", JsonBoolean(true))
     if length(p.cellColours) > 0 then
-        put(var j, "cellColours", JBoolean(true))
+        put(var j, "cellColours", JsonBoolean(true))
     if p.screen.romChars <> "" then
-        put(var j, "romCharset", JString(p.screen.romChars))
+        put(var j, "romCharset", JsonString(p.screen.romChars))
     if p.screen.screens > 1 then
         put(var j, "screens", number(p.screen.screens))
     if p.version >= 9 then
@@ -41,20 +41,20 @@ export function projectInfo(p: Project): JValue
             var grid: List[Member] := []
             put(var grid, "width", number(Integer(p.flexiGrid.width)))
             put(var grid, "height", number(Integer(p.flexiGrid.height)))
-            put(var j, "flexiGrid", JObject(grid))
+            put(var j, "flexiGrid", JsonObject(grid))
             if subMaps(p) is Ok(s) then
                 put(var j, "subMapsAcross", number(s.across))
                 put(var j, "subMapsDown", number(s.down))
-    return JObject(j)
+    return JsonObject(j)
 
 { What a sprite project holds, in the order it is printed. }
-export function projectInfo(p: SpriteProject): JValue
+export function projectInfo(p: SpriteProject): JsonValue
     var j: List[Member] := []
-    put(var j, "format", JString("spd"))
+    put(var j, "format", JsonString("spd"))
     put(var j, "version", number(p.version))
     put(var j, "colours", byteList(iter(p.colours)))
     put(var j, "sprites", number(length(p.sprites)))
-    put(var j, "tileSystem", JBoolean(p.tileSystem))
+    put(var j, "tileSystem", JsonBoolean(p.tileSystem))
     put(var j, "spriteOverlay", number(Integer(p.spriteOverlay)))
     put(var j, "tileOverlay", number(Integer(p.tileOverlay)))
     put(var j, "spriteAnims", number(length(p.spriteAnims)))
@@ -63,19 +63,19 @@ export function projectInfo(p: SpriteProject): JValue
         put(var j, "tiles", number(length(p.tiles)))
         put(var j, "tileWidth", number(p.tileWidth))
         put(var j, "tileHeight", number(p.tileHeight))
-    return JObject(j)
+    return JsonObject(j)
 
 { What a Tiled map holds, in the order it is printed. }
-export function projectInfo(m: TiledMap): JValue
-    var layers: List[JValue] := []
+export function projectInfo(m: TiledMap): JsonValue
+    var layers: List[JsonValue] := []
     var empty := 0
     var isFlipped := false
     for l in m.layers do
         var j: List[Member] := []
         case l of
             TileLayer(t):
-                put(var j, "name", JString(t.name))
-                put(var j, "kind", JString("tiles"))
+                put(var j, "name", JsonString(t.name))
+                put(var j, "kind", JsonString("tiles"))
                 put(var j, "width", number(t.width))
                 put(var j, "height", number(t.height))
                 for gid in t.gids do
@@ -84,54 +84,54 @@ export function projectInfo(m: TiledMap): JValue
                     if (gid and FlipMask) <> 0 then
                         isFlipped := true
             ObjectLayer(o):
-                put(var j, "name", JString(o.name))
-                put(var j, "kind", JString("objects"))
+                put(var j, "name", JsonString(o.name))
+                put(var j, "kind", JsonString("objects"))
                 put(var j, "objects", number(length(o.objects)))
-        add(var layers, JObject(j))
-    var tilesets: List[JValue] := []
+        add(var layers, JsonObject(j))
+    var tilesets: List[JsonValue] := []
     for t in m.tilesets do
         var j: List[Member] := []
-        put(var j, "name", JString(t.name))
+        put(var j, "name", JsonString(t.name))
         put(var j, "firstGid", number(t.firstGid))
         put(var j, "tiles", number(t.tileCount))
-        put(var j, "image", JString(t.image))
-        put(var j, "external", JString(t.source))
-        add(var tilesets, JObject(j))
+        put(var j, "image", JsonString(t.image))
+        put(var j, "external", JsonString(t.source))
+        add(var tilesets, JsonObject(j))
     var j: List[Member] := []
-    put(var j, "format", JString("tiled"))
-    put(var j, "version", JString(m.version))
+    put(var j, "format", JsonString("tiled"))
+    put(var j, "version", JsonString(m.version))
     put(var j, "width", number(m.width))
     put(var j, "height", number(m.height))
     put(var j, "tileWidth", number(m.tileWidth))
     put(var j, "tileHeight", number(m.tileHeight))
-    put(var j, "infinite", JBoolean(m.infinite))
-    put(var j, "tilesets", JArray(tilesets))
-    put(var j, "layers", JArray(layers))
+    put(var j, "infinite", JsonBoolean(m.infinite))
+    put(var j, "tilesets", JsonArray(tilesets))
+    put(var j, "layers", JsonArray(layers))
     put(var j, "emptyCells", number(empty))
-    put(var j, "flippedCells", JBoolean(isFlipped))
+    put(var j, "flippedCells", JsonBoolean(isFlipped))
     if length(m.skipped) > 0 then
-        put(var j, "skipped", JArray(for s in m.skipped do JString(s)))
-    return JObject(j)
+        put(var j, "skipped", JsonArray(for s in m.skipped do JsonString(s)))
+    return JsonObject(j)
 
 { A `key: value` line per member. }
-export function infoText(info: JValue): String
+export function infoText(info: JsonValue): String
     var text: List[String] := []
-    if info is JObject(members) then
+    if info is JsonObject(members) then
         for m in members do
-            let value := if m.value is JString(s) then s else toString(m.value)
+            let value := if m.value is JsonString(s) then s else toString(m.value)
             add(var text, "{m.key}: {value}\n")
     return join(text)
 
 { `j` as JSON with a line per value. }
-export function prettyJson(j: JValue, indent: String := ""): String
+export function prettyJson(j: JsonValue, indent: String := ""): String
     let deeper := "{indent}  "
     case j of
-        JArray(items):
+        JsonArray(items):
             if length(items) = 0 then
                 return "[]"
             let lines := for item in items do "{deeper}{prettyJson(item, deeper)}"
             return "[\n{join(lines, separator: ",\n")}\n{indent}]"
-        JObject(members):
+        JsonObject(members):
             if length(members) = 0 then
                 return "\{}"
             let lines := (for m in members do "{deeper}{quote(m.key)}: {prettyJson(m.value, deeper)}")

@@ -42,7 +42,7 @@ procedure appendRow(
 { -------------------------------------------------------------------------- PNG }
 
 function chunk(kind: String, data: List[Byte]): List[Byte]
-    let body := concat(bytes(kind), data)
+    let body := concat(toBytes(kind), data)
     let sum := highFirst(Integer(crc32(body)), count: 4)
     return concat(concat(highFirst(length(data), count: 4), body), sum)
 
@@ -93,7 +93,7 @@ export function toBmp(p: Picture, palette: Palette, scale: Integer := 1): List[B
     let padding := (4 - width mod 4) mod 4
     let size := (width + padding) * height
     let offset := 14 + 40 + 4 * length(palette)
-    var bmp := bytes("BM")
+    var bmp := toBytes("BM")
     for n in [offset + size, 0, offset, 40, width, height] do
         append(var bmp, lowFirst(n, count: 4))
     append(var bmp, [1, 0, 8, 0])
@@ -182,14 +182,14 @@ export function toGif(
 ): List[Byte]
     let width := lowFirst(frames[0].width * scale, count: 2)
     let size := concat(width, lowFirst(frames[0].height * scale, count: 2))
-    var gif := bytes("GIF89a")
+    var gif := toBytes("GIF89a")
     append(var gif, size)
     { A 16 colour global table. }
     append(var gif, [$F3, 0, 0])
     for c in palette do
         append(var gif, highFirst(c, count: 3))
     append(var gif, [$21, $FF, $0B])
-    append(var gif, bytes("NETSCAPE2.0"))
+    append(var gif, toBytes("NETSCAPE2.0"))
     append(var gif, [3, 1, 0, 0, 0])
     for f in frames do
         append(var gif, [$21, $F9, 4, 0])
@@ -202,5 +202,5 @@ export function toGif(
             for i := 1 to scale do
                 appendRow(var pixels, f, y, scale: scale, colourCount: 16)
         append(var gif, lzw(pixels))
-    append(var gif, bytes(";"))
+    append(var gif, toBytes(";"))
     return gif

@@ -7,13 +7,13 @@ unit CttTest
 uses Ctm from "..", Ctt from "..", InOut from "..", Palettes from "..", RawBin from "..", Strings
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/{name}.ctt").get()
+    return readWhole("../../tests/files/{name}.ctt").value()
 
 function project(name: String): Project
-    return parseCtt(fileBytes(name)).get()
+    return parseCtt(fileBytes(name)).value()
 
 function part(p: Project, name: String): List[Byte]
-    return binPart(p, name).get()
+    return binPart(p, name).value()
 
 test "V9 text multicolour, colour per tile"
     let p := project("ctt9/text-mc-tiles")
@@ -34,7 +34,7 @@ test "V9 text multicolour, colour per tile"
     assert p.tiles[0].cells = [0, 1, 1, 2]
     assert p.tiles[0].colours[0] = $1C and p.tiles[1].colours[0] = $4D
     assert p.tiles[0].tag = 5 and p.tiles[1].tag = 9
-    assert fromBytes(p.tiles[0].name) = "wall" and fromBytes(p.tiles[1].name) = "sky"
+    assert ofBytes(p.tiles[0].name) = "wall" and ofBytes(p.tiles[1].name) = "sky"
     assert p.mapWidth = 3 and p.mapHeight = 2
     assert p.map = [0, 1, 0, 1, 0, 1]
 
@@ -65,10 +65,10 @@ test "V8 hires text, colour per char"
 test "V9 to V8 drops the key map, V8 to V9 keeps the rest"
     let p := project("ctt9/text-mc-tiles")
     var left: List[String] := []
-    let v8 := parseCtt(toCtt(p, 8, var left).get()).get()
+    let v8 := parseCtt(toCtt(p, 8, var left).value()).value()
     assert left = ["key map 3 (V8 has none)"]
     assert v8.version = 8 and v8.keyMap = 0
-    assert fromBytes(v8.tiles[1].name) = "sky" and v8.map = p.map
+    assert ofBytes(v8.tiles[1].name) = "sky" and v8.map = p.map
 
 test "errors"
     let good := fileBytes("ctt9/text-mc-tiles")

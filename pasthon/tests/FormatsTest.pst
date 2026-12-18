@@ -9,7 +9,7 @@ uses (
 )
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/{name}").get()
+    return readWhole("../../tests/files/{name}").value()
 
 test "SPD: writing a file that was read gives the same bytes"
     let names := [
@@ -26,7 +26,7 @@ test "SPD: writing a file that was read gives the same bytes"
     ]
     for name in names do
         let data := fileBytes("{name}.spd")
-        let p := parseSpd(data).get()
+        let p := parseSpd(data).value()
         var leftOut: List[String] := []
         assert toSpd(p, p.version, var leftOut) = Ok(data), name
         assert length(leftOut) = 0, name
@@ -35,47 +35,47 @@ test "SPR: both files come back"
     let spr := fileBytes("spr/sprites.spr")
     let inf := fileBytes("spr/sprites.spr.inf")
     var leftOut: List[String] := []
-    let written := toSpr(parseSpr(spr, inf: inf).get(), var leftOut).get()
+    let written := toSpr(parseSpr(spr, inf: inf).value(), var leftOut).value()
     assert written.spr = spr
     assert written.inf = inf
 
 test "CTT: writing a file that was read gives the same bytes"
     for name in ["ctt8/text-hires-chars", "ctt9/text-mc-tiles", "ctt9/bitmap-mc-project"] do
         let data := fileBytes("{name}.ctt")
-        let p := parseCtt(data).get()
+        let p := parseCtt(data).value()
         var leftOut: List[String] := []
         assert p.ted, name
         assert toCtt(p, p.version, var leftOut) = Ok(data), name
 
 test "TMD, SPM and Petmate: a written project reads back the same"
     for name in ["tmd/hires.tmd", "tmd/multicolour.tmd"] do
-        let p := parseTmd(fileBytes(name)).get()
+        let p := parseTmd(fileBytes(name)).value()
         var leftOut: List[String] := []
-        assert parseTmd(toTmd(p, var leftOut).get()) = Ok(p), name
+        assert parseTmd(toTmd(p, var leftOut).value()) = Ok(p), name
     for name in ["spm/sprites.spm", "spm/legacy.spm"] do
-        let p := parseSpm(fileBytes(name)).get()
+        let p := parseSpm(fileBytes(name)).value()
         var leftOut: List[String] := []
-        assert parseSpm(toSpm(p, var leftOut).get()).get().sprites = p.sprites, name
-    let p := parsePetmate(fileBytes("petmate/screens.petmate"), 0).get()
+        assert parseSpm(toSpm(p, var leftOut).value()).value().sprites = p.sprites, name
+    let p := parsePetmate(fileBytes("petmate/screens.petmate"), 0).value()
     var leftOut: List[String] := []
-    let again := parsePetmate(toPetmate(p, var leftOut).get(), 0).get()
+    let again := parsePetmate(toPetmate(p, var leftOut).value(), 0).value()
     assert again.map = p.map and again.cellColours = p.cellColours and again.chars = p.chars
 
 test "SEUCK: sprites and backgrounds, bare and in a .P00"
     let sprites := fileBytes("seuck/sprites.A")
     let back := fileBytes("seuck/background.B")
     var leftOut: List[String] := []
-    assert toSeuckA(parseSeuckA(sprites).get(), var leftOut) = Ok(sprites)
+    assert toSeuckA(parseSeuckA(sprites).value(), var leftOut) = Ok(sprites)
     assert unwrapP00(fileBytes("seuck/sprites.P00")).body = sprites
     assert unwrapP00(fileBytes("seuck/background.P00")).body = back
-    let p := parseSeuckB(back).get()
-    let written := toSeuckB(p, false, var leftOut).get()
-    assert parseSeuckB(written).get().map = p.map
+    let p := parseSeuckB(back).value()
+    let written := toSeuckB(p, false, var leftOut).value()
+    assert parseSeuckB(written).value().map = p.map
     let game: List[Byte] := for i := 1 to SeuckISize do 0
-    let injected := injectSeuck(game, Some(sprites), background: Some(written)).get()
+    let injected := injectSeuck(game, Some(sprites), background: Some(written)).value()
     assert length(injected) = SeuckISize
-    let readBack := parseSeuckISprites(injected).get()
-    assert readBack.sprites = parseSeuckA(sprites).get().sprites
+    let readBack := parseSeuckISprites(injected).value()
+    assert readBack.sprites = parseSeuckA(sprites).value().sprites
 
 test "cut off files are errors, not crashes"
     for size in [0, 3, 4, 9, 20, 60] do
@@ -91,16 +91,16 @@ test "a picture written as PNG or BMP reads back the same"
     for i := 0 to length(p.pixels) - 1 do
         p.pixels[i] := Byte(i)
     for data in [toPng(p, Vice), toBmp(p, Vice)] do
-        let read := parsePicture(data).get()
+        let read := parsePicture(data).value()
         assert read.width = 5 and read.height = 3
-        assert quantised(read, Vice).get().pixels = p.pixels
-    let large := parsePicture(toPng(p, Vice, scale: 3)).get()
+        assert quantised(read, Vice).value().pixels = p.pixels
+    let large := parsePicture(toPng(p, Vice, scale: 3)).value()
     assert large.width = 15 and large.height = 9
-    assert quantised(large, Vice, scale: 3).get().pixels = p.pixels
+    assert quantised(large, Vice, scale: 3).value().pixels = p.pixels
 
 test "every kind of PNG and BMP reads as the preview it was made from"
-    let p := parseCtm(fileBytes("ctm9/mctext_pertile.ctm")).get()
-    let drawn := preview(p, "map", 16).get()
+    let p := parseCtm(fileBytes("ctm9/mctext_pertile.ctm")).value()
+    let drawn := preview(p, "map", 16).value()
     let names := [
         "png/mc4.png",
         "png/mc8.png",
@@ -114,5 +114,5 @@ test "every kind of PNG and BMP reads as the preview it was made from"
         "bmp/mcos2.bmp",
     ]
     for name in names do
-        let read := parsePicture(fileBytes(name)).get()
-        assert quantised(read, Vice).get().pixels = drawn.pixels, name
+        let read := parsePicture(fileBytes(name)).value()
+        assert quantised(read, Vice).value().pixels = drawn.pixels, name

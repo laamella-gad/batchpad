@@ -41,8 +41,8 @@ function charProject(
             c.data[j] := Byte(16 * i + j)
         add(var p.chars, c)
     p.tiles := [
-        Tile(cells: [0, 1], tag: 7, name: bytes("floor")),
-        Tile(cells: [2, $123], tag: 8, name: bytes("say \"hi\"")),
+        Tile(cells: [0, 1], tag: 7, name: toBytes("floor")),
+        Tile(cells: [2, $123], tag: 8, name: toBytes("say \"hi\"")),
         Tile(cells: [$345, 2], tag: 9),
     ]
     let colours := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
@@ -89,24 +89,24 @@ function cOf(p: Project, o: SourceOptions, header: String := "", sourceName: Str
     return toC(l, header, sourceName: sourceName, o: o)
 
 function source(p: Project, o: SourceOptions): String
-    return fromBytes(cOf(p, o).get().source)
+    return ofBytes(cOf(p, o).value().source)
 
 function source(p: SpriteProject, o: SourceOptions): String
-    _ := checkPrefix(o.prefix).get()
-    return fromBytes(toC(listing(p, o).get(), "", sourceName: "", o: o).get().source)
+    _ := checkPrefix(o.prefix).value()
+    return ofBytes(toC(listing(p, o).value(), "", sourceName: "", o: o).value().source)
 
 { `line` is one of the lines of `text`. }
 function has(text, line: String): Boolean
-    return line in lines(text)
+    return line in toLines(text)
 
 function contains(text, piece: String): Boolean
-    return find(text, sub: piece).isSome()
+    return find(text, part: piece).isSome()
 
 function count(text, piece: String): Integer
     var n := 0
     var start := 0
     while true do
-        if find(text, sub: piece, start: start) is Some(i) then
+        if find(text, part: piece, start: start) is Some(i) then
             inc(var n)
             start := i + byteLength(piece)
         else
@@ -132,7 +132,7 @@ test "constants and arrays"
         assert has(s, d), d
     assert has(s, "__export const unsigned char charset_data[] = \{")
     assert has(s, "    0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,")
-    for l in lines(s) do
+    for l in toLines(s) do
         if startsWith(l, prefix: "#define") then
             assert not contains(l, "$"), l
 
@@ -149,7 +149,7 @@ test "parts, prefix and tile names"
 
 test "tile events"
     var p := charProject()
-    p.tiles[1].name := bytes("say_hi")
+    p.tiles[1].name := toBytes("say_hi")
     let s := source(p, opts(["tile-events"], stubs: true))
     assert has(s, "void chtl_floor_event(void);")
     assert has(s, "void chtl_floor_event(void) \{}")
@@ -158,9 +158,9 @@ test "tile events"
     assert not contains(none, "\{}")
 
 test "header"
-    let made := cOf(charProject(), opts(["chars", "tile-names"], "lv_"), "level.h", sourceName: "level.c").get()
-    let source := fromBytes(made.source)
-    let header := fromBytes(made.header)
+    let made := cOf(charProject(), opts(["chars", "tile-names"], "lv_"), "level.h", sourceName: "level.c").value()
+    let source := ofBytes(made.source)
+    let header := ofBytes(made.header)
     assert has(header, "#ifndef BATCHPAD_LEVEL_H")
     assert has(header, "#pragma compile(\"level.c\")")
     assert has(header, "#define lv_char_count 3")
@@ -191,7 +191,7 @@ test "mistakes"
     assert cOf(p, opts(["chars", "chars"])).isErr()
     assert cOf(p, opts(["sprites"])).isErr()
     var q := p
-    q.tiles[0].name := bytes("int")
+    q.tiles[0].name := toBytes("int")
     assert cOf(q, opts(["tile-events"], stubs: true)).isErr()
 
 { ----------------------------------------------------------------- SpritePad C source }
@@ -210,42 +210,42 @@ test "sprites: constants and arrays"
 function onPath(name: String): Option[Path]
     for folder in split(env("PATH").getOr(""), separator: ":") do
         if folder <> "" then
-            let file := resolved(path(folder), rest: name)
+            let file := resolve(path(folder), rest: name)
             if isFile(file) then
                 return Some(file)
     return None
 
 procedure writeFile(dir: Path, name: String, content: String)
-    var f := create(resolved(dir, rest: name)).get()
-    assert write(f, bytes(content)).isOk()
+    var f := create(resolve(dir, rest: name)).value()
+    assert write(f, toBytes(content)).isOk()
     _ := close(f)
 
 function readFile(file: Path): List[Byte]
-    return readAllBytes(open(file).get()).get()
+    return readAllBytes(open(file).value()).value()
 
 { Runs `program` with `args` in `dir`: whether it worked. What it wrote is shown if not. }
 function runs(tool: Path, args: List[String], dir: Path): Boolean
-    let log := resolved(dir, rest: "log.txt")
-    let status := run(tool, args, output: Some(log), dir: Some(dir), timeout: Some(120000)).get()
+    let log := resolve(dir, rest: "log.txt")
+    let status := run(tool, args, output: Some(log), directory: Some(dir), timeout: Some(120000)).value()
     if status <> 0 then
         writeln("{tool} {join(args, separator: " ")}: exit status {status}")
-        writeln(fromBytes(readFile(log)))
+        writeln(ofBytes(readFile(log)))
     return status = 0
 
 test "oscar64 puts the parts at their addresses"
     if onPath("oscar64") is Some(oscar) then
         let o := opts(["chars", "tile-names"], "lv_", [at("chars", $2000), at("tile-names", $3000)])
-        let made := cOf(charProject(), o, "level.h", sourceName: "level.c").get()
-        let dir := tempDir().get()
-        writeFile(dir, "level.c", content: fromBytes(made.source))
-        writeFile(dir, "level.h", content: fromBytes(made.header))
+        let made := cOf(charProject(), o, "level.h", sourceName: "level.c").value()
+        let dir := tempDirectory().value()
+        writeFile(dir, "level.c", content: ofBytes(made.source))
+        writeFile(dir, "level.h", content: ofBytes(made.header))
         writeFile(dir, "main.c", content: "#include \"level.h\"\nint main(void) \{ return lv_char_count; }\n")
         assert runs(oscar, ["main.c", "-o=out.prg"], dir)
         { The program loads at $0801; the file has its address in front. }
-        let prg := readFile(resolved(dir, rest: "out.prg"))
+        let prg := readFile(resolve(dir, rest: "out.prg"))
         let chars: List[Byte] := for i := 0 to 7 do prg[2 + $2000 - $801 + i]
         assert chars = [0, 1, 2, 3, 4, 5, 6, 7]
-        let names := fromBytes(for i := 0 to 15 do prg[2 + $3000 - $801 + i])
+        let names := ofBytes(for i := 0 to 15 do prg[2 + $3000 - $801 + i])
         assert contains(names, "floor\u{0}")
         assert removeTree(dir).isOk()
     else

@@ -10,10 +10,10 @@ uses (
 )
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/{name}").get()
+    return readWhole("../../tests/files/{name}").value()
 
 function bmp(name: String): Picture
-    return quantised(parseBmp(fileBytes("bmp/{name}")).get(), Vice).get()
+    return quantised(parseBmp(fileBytes("bmp/{name}")).value(), Vice).value()
 
 function mostUsedColour(image: Picture): Byte
     var counts := for i := 0 to 15 do 0
@@ -49,12 +49,12 @@ function windows(
 ): List[Byte]
     let offset := 14 + 40 + length(extra) + length(palette)
     return joined([
-        bytes("BM"), le32(offset + length(pixels)), le32(0), le32(offset), le32(40), le32(w), le32(h), le16(1),
+        toBytes("BM"), le32(offset + length(pixels)), le32(0), le32(offset), le32(40), le32(w), le32(h), le16(1),
         le16(bpp), le32(compression), le32(length(pixels)), le32(0), le32(0), le32(0), le32(0), extra, palette, pixels,
     ])
 
 function ctmPreview(name: String): Picture
-    return preview(parseCtm(fileBytes("ctm9/{name}.ctm")).get(), "map", 0).get()
+    return preview(parseCtm(fileBytes("ctm9/{name}.ctm")).value(), "map", 0).value()
 
 { The map of the hires test file in black and white. }
 function hiresPreview(): Picture
@@ -64,7 +64,7 @@ function hiresPreview(): Picture
     return hires
 
 function spritesPreview(): Picture
-    return preview(parseSpd(fileBytes("spd5/sprites.spd")).get(), "sprites", 3).get()
+    return preview(parseSpd(fileBytes("spd5/sprites.spd")).value(), "sprites", 3).value()
 
 function c555(r, g, b: Integer): List[Byte]
     return le16(((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3))
@@ -85,16 +85,16 @@ test "pictures saved by ImageMagick 6.9"
 test "PNGs saved by ImageMagick 6.9"
     let mc := ctmPreview("mctext_pertile")
     for name in ["mc4.png", "mc8.png", "mc24.png", "mc32.png", "mc48.png", "mcinter.png"] do
-        assert quantised(parsePicture(fileBytes("png/{name}")).get(), Vice) = Ok(mc), name
-    assert quantised(parsePng(fileBytes("png/hires1.png")).get(), Vice) = Ok(hiresPreview())
+        assert quantised(parsePicture(fileBytes("png/{name}")).value(), Vice) = Ok(mc), name
+    assert quantised(parsePng(fileBytes("png/hires1.png")).value(), Vice) = Ok(hiresPreview())
     { and what we write }
-    assert quantised(parsePicture(toPng(mc, Vice, scale: 2)).get(), Vice, scale: 2) = Ok(mc)
-    assert quantised(parsePicture(toBmp(mc, Vice)).get(), Vice) = Ok(mc)
+    assert quantised(parsePicture(toPng(mc, Vice, scale: 2)).value(), Vice, scale: 2) = Ok(mc)
+    assert quantised(parsePicture(toBmp(mc, Vice)).value(), Vice) = Ok(mc)
 
 test "PNG refusals"
     let good := fileBytes("png/mc24.png")
-    assert parsePng(bytes("GIF89a")).isErr()
-    assert parsePicture(bytes("GIF89a")).isErr()
+    assert parsePng(toBytes("GIF89a")).isErr()
+    assert parsePicture(toBytes("GIF89a")).isErr()
     { ends early }
     assert parsePng(for i := 0 to 39 do good[i]).isErr()
     { colour type 5 }
@@ -108,16 +108,16 @@ test "PNG refusals"
 
 test "what we write reads back"
     let mc := ctmPreview("mctext_pertile")
-    assert quantised(parseBmp(toBmp(mc, Vice)).get(), Vice) = Ok(mc)
-    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).get(), Vice, scale: 3) = Ok(mc)
-    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).get(), Vice, scale: 5).isErr()
+    assert quantised(parseBmp(toBmp(mc, Vice)).value(), Vice) = Ok(mc)
+    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).value(), Vice, scale: 3) = Ok(mc)
+    assert quantised(parseBmp(toBmp(mc, Vice, scale: 3)).value(), Vice, scale: 5).isErr()
 
 test "8 and 16 bits, top row first"
     { 2 x 2: red, white / black, cyan; 8 bit rows padded to 4 bytes }
     let pal: List[Byte] := [$58, $3C, $AF, 0, $FF, $FF, $FF, 0, 0, 0, 0, 0, $D6, $F3, $7E, 0]
     let eight := windows(2, h: 2, bpp: 8, compression: 0, extra: [], palette: pal, pixels: [2, 3, 0, 0, 0, 1, 0, 0])
     let want := Picture(width: 2, height: 2, pixels: [2, 1, 0, 3])
-    assert quantised(parseBmp(eight).get(), Vice) = Ok(want)
+    assert quantised(parseBmp(eight).value(), Vice) = Ok(want)
     { top-down: negative height }
     let down := windows(
         2,
@@ -128,7 +128,7 @@ test "8 and 16 bits, top row first"
         palette: pal,
         pixels: [0, 1, 0, 0, 2, 3, 0, 0],
     )
-    assert quantised(parseBmp(down).get(), Vice) = Ok(want)
+    assert quantised(parseBmp(down).value(), Vice) = Ok(want)
     { 16 bit 5-5-5, and 5-6-5 with bit fields }
     let s555 := windows(
         2,
@@ -139,7 +139,7 @@ test "8 and 16 bits, top row first"
         palette: [],
         pixels: joined([c555(0, 0, 0), c555($7E, $F3, $D6), c555($AF, $3C, $58), c555(255, 255, 255)]),
     )
-    assert quantised(parseBmp(s555).get(), Vice) = Ok(want)
+    assert quantised(parseBmp(s555).value(), Vice) = Ok(want)
     let s565 := windows(
         2,
         h: 2,
@@ -149,11 +149,11 @@ test "8 and 16 bits, top row first"
         palette: [],
         pixels: joined([c565(0, 0, 0), c565($7E, $F3, $D6), c565($AF, $3C, $58), c565(255, 255, 255)]),
     )
-    assert quantised(parseBmp(s565).get(), Vice) = Ok(want)
+    assert quantised(parseBmp(s565).value(), Vice) = Ok(want)
 
 test "refusals"
     let pal: List[Byte] := [0, 0, 0, 0, $FF, $FF, $FF, 0]
-    assert parseBmp(bytes("GIF89a")).isErr()
+    assert parseBmp(toBytes("GIF89a")).isErr()
     { RLE }
     assert parseBmp(windows(2, h: 2, bpp: 8, compression: 1, extra: [], palette: pal, pixels: [0, 0, 0, 0])).isErr()
     { short }
@@ -166,29 +166,29 @@ test "refusals"
 { ------------------------------------------------------------ pictures to projects }
 
 test "hires chars come back as they were"
-    let p := parseCtm(fileBytes("ctm9/hirestext_perchar_notiles.ctm")).get()
-    let image := preview(p, "map", 0).get()
+    let p := parseCtm(fileBytes("ctm9/hirestext_perchar_notiles.ctm")).value()
+    let image := preview(p, "map", 0).value()
     let base := Project(version: 9, displayMode: DisplayMode.HiresText)
-    let q := charsFromPicture(image, base, [false, false, false], Vice).get()
+    let q := charsFromPicture(image, base, [false, false, false], Vice).value()
     assert q.colouring = ColouringMethod.PerChar and not q.tileSystem
     assert q.mapWidth = p.mapWidth and q.mapHeight = p.mapHeight
     assert preview(q, "map", 0) = Ok(image)
     assert length(q.chars) <= length(p.chars)
 
 test "multicolour chars: the shared colours are the most used"
-    let p := parseCtm(fileBytes("ctm9/mctext_pertile.ctm")).get()
-    let image := preview(p, "map", 0).get()
+    let p := parseCtm(fileBytes("ctm9/mctext_pertile.ctm")).value()
+    let image := preview(p, "map", 0).value()
     var base := Project(version: 9, displayMode: DisplayMode.MulticolourText)
     { with the project's own shared colours it comes back as it was }
     base.chipColours := p.chipColours
-    let q := charsFromPicture(image, base, [true, true, true], Vice).get()
+    let q := charsFromPicture(image, base, [true, true, true], Vice).value()
     assert preview(q, "map", 0) = Ok(image)
     { picked: background first }
-    let picked := charsFromPicture(image, base, [false, false, false], Vice).get()
+    let picked := charsFromPicture(image, base, [false, false, false], Vice).value()
     assert picked.chipColours[0] = mostUsedColour(image)
     { a given colour stays }
     base.chipColours[0] := 2
-    let r := charsFromPicture(image, base, [true, false, false], Vice).get()
+    let r := charsFromPicture(image, base, [true, false, false], Vice).value()
     assert r.chipColours[0] = 2
 
 test "equal cells share a char, edges are padded"
@@ -197,14 +197,14 @@ test "equal cells share a char, edges are padded"
     { one white pixel in cell 0 }
     image.pixels[0] := 1
     let base := Project(displayMode: DisplayMode.HiresText)
-    let q := charsFromPicture(image, base, [false, false, false], Vice).get()
+    let q := charsFromPicture(image, base, [false, false, false], Vice).value()
     assert q.chipColours[0] = 6 and q.mapWidth = 3 and q.mapHeight = 2
     assert length(q.chars) = 2 and q.map = [0, 1, 1, 1, 1, 1]
     assert q.chars[0].data[0] = $80 and q.chars[0].colours[0] = 1
 
 test "sprites, hires or multicolour each"
-    let p := parseSpd(fileBytes("spd5/sprites.spd")).get()
-    let image := preview(p, "sprites", 3).get()
+    let p := parseSpd(fileBytes("spd5/sprites.spd")).value()
+    let image := preview(p, "sprites", 3).value()
     let q := spritesFromPicture(image, p, [true, true, true], hires: true, multicolour: true, palette: Vice)
     assert length(q.sprites) = length(p.sprites)
     assert preview(q, "sprites", 3) = Ok(image)
@@ -219,9 +219,9 @@ test "tiles from a tileset picture"
     { chars 0 and 1 differ, 2 and 3 are equal to 1 }
     image.pixels[0] := 1
     let base := Project(displayMode: DisplayMode.HiresText)
-    let q := charsFromPicture(image, base, [false, false, false], Vice).get()
+    let q := charsFromPicture(image, base, [false, false, false], Vice).value()
     assert q.map = [0, 1, 1, 1]
-    let t := intoTiles(q, 2, height: 1).get()
+    let t := intoTiles(q, 2, height: 1).value()
     assert t.tileSystem and t.tileWidth = 2 and t.tileHeight = 1
     assert t.mapWidth = 2 and t.mapHeight = 1 and t.map = [0, 1]
     assert length(t.tiles) = 2 and t.tiles[0].cells = [0, 1] and t.tiles[1].cells = [1, 1]

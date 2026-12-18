@@ -24,7 +24,7 @@ const
 { An error when `name` is defined already. 64tass ignores case, so names that only differ in
   case clash too. }
 function define(var w: Writer, name: String): Result[Integer, String]
-    let key := lowerCase("{w.prefix}{name}")
+    let key := toLowerCase("{w.prefix}{name}")
     if key in w.defined then
         return Err("{w.prefix}{name} would be defined twice")
     add(var w.defined, key)
@@ -75,7 +75,7 @@ procedure pointers(var w: Writer, labels: List[String])
   c64). }
 procedure tileName(var w: Writer, name: List[Byte])
     let shown: List[Byte] := for c in name do if c >= 32 and c <= 126 then c else 63
-    comment(var w, "\"{fromBytes(shown)}\"")
+    comment(var w, "\"{ofBytes(shown)}\"")
     data(var w, concat(name, [0]))
 
 { Sizes, and addresses when `--org` gives them. }

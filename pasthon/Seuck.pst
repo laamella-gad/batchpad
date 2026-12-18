@@ -55,7 +55,7 @@ function part(data: List[Byte], start: Integer, count: Integer): List[Byte]
 
 { PC64 container: "C64File", $00, a 16 byte name, $00, record size. }
 export function isP00(data: List[Byte]): Boolean
-    return length(data) >= P00HeaderSize and part(data, 0, count: 8) = bytes("C64File\0")
+    return length(data) >= P00HeaderSize and part(data, 0, count: 8) = toBytes("C64File\0")
 
 { The name stored in a `.P00` header, without trailing padding, and the file after the
   header. }
@@ -67,11 +67,11 @@ export function unwrapP00(data: List[Byte]): P00
     let size := length(name)
     var kind := ""
     if size >= 2 and name[size - 2] = 46 then
-        let letter := upperCase(fromBytes([name[size - 1]]))
+        let letter := toUpperCase(ofBytes([name[size - 1]]))
         if letter >= "A" and letter <= "I" then
             kind := letter
     return P00(
-        name: fromBytes(name),
+        name: ofBytes(name),
         kind: kind,
         header: part(data, 0, count: P00HeaderSize),
         body: part(data, P00HeaderSize, count: length(data) - P00HeaderSize),

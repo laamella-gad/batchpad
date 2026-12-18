@@ -89,8 +89,8 @@ export function counted(n: Integer, things: String): String
 
 test "words are little-endian"
     var r := FileReader(data: [$34, $12, 1, 0, 2, 0])
-    assert readU16(var r).get() = $1234
-    assert readU16s(var r, 2).get() = [1, 2]
+    assert readU16(var r).value() = $1234
+    assert readU16s(var r, 2).value() = [1, 2]
 
 test "reading past the end says where"
     var r := FileReader(data: [1])
@@ -100,10 +100,10 @@ test "reading past the end says where"
 
 test "0-terminated strings"
     var w := FileWriter()
-    writeZString(var w, bytes("ab"))
+    writeZString(var w, toBytes("ab"))
     assert w.data = [97, 98, 0]
     var r := FileReader(data: w.data)
-    assert readZString(var r).get() = [97, 98]
+    assert readZString(var r).value() = [97, 98]
 
 test "counted"
     assert counted(1, "tiles") = "1 tile"

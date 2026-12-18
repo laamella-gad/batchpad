@@ -62,7 +62,7 @@ function parseAddress(s: String): Result[Integer, Failure]
     let size := byteLength(s)
     let address := (
         if startsWith(s, prefix: "$") then parseInteger(slice(s, 1, size), base: 16)
-        else if startsWith(lowerCase(s), prefix: "0x") then parseInteger(slice(s, 2, size), base: 16)
+        else if startsWith(toLowerCase(s), prefix: "0x") then parseInteger(slice(s, 2, size), base: 16)
         else parseInteger(s)
     )
     let n := address.getOr(-1)
@@ -76,7 +76,7 @@ function parseArea(s: String): Result[Option[Area], Failure]
     let numbers := for part in split(s, separator: ",") do parseInteger(part)
     if length(numbers) <> 4 or any(iter(numbers), n => isErr(n)) then
         return badUsage("--area must be X,Y,W,H, not {s}")
-    let n := for r in numbers do r.get()
+    let n := for r in numbers do r.value()
     return Ok(Some(Area(x: n[0], y: n[1], width: n[2], height: n[3])))
 
 { The two numbers of `WxH`, or zeros when it isn't given. }
@@ -84,7 +84,7 @@ function parseSize(p: Parsed, name: String): Result[Pair[Integer, Integer], Fail
     let s := given(p, name)
     if s = "" then
         return Ok(Pair(first: 0, second: 0))
-    let n := for part in split(lowerCase(s), separator: "x") do parseInteger(part).getOr(0)
+    let n := for part in split(toLowerCase(s), separator: "x") do parseInteger(part).getOr(0)
     if length(n) <> 2 or n[0] < 1 or n[1] < 1 then
         return badUsage("--{name} must be WxH, not {s}")
     return Ok(Pair(first: n[0], second: n[1]))
@@ -110,7 +110,7 @@ function runInfo(p: Parsed): Result[List[Output], Failure]
         SpriteProject(s): projectInfo(s)
         TiledMap(m): projectInfo(m)
     let shown := if flag(p, "json") then "{prettyJson(info)}\n" else infoText(info)
-    return Ok([Output(path: "-", data: bytes(shown))])
+    return Ok([Output(path: "-", data: toBytes(shown))])
 
 { An error for what is left out with `--strict`, warnings without `--quiet`. }
 function reportLeftOut(
@@ -122,7 +122,7 @@ function reportLeftOut(
         return Err("--strict: {output} can't hold {join(leftOut, separator: "; ")}")
     if not flag(p, "quiet") then
         for line in leftOut do
-            writelnErr("batchpad: {output}: warning: left out {line}")
+            writelnError("batchpad: {output}: warning: left out {line}")
     return Ok(0)
 
 function runConvert(p: Parsed): Result[List[Output], Failure]
@@ -155,7 +155,7 @@ function runStats(p: Parsed): Result[List[Output], Failure]
     return about(input, Err("statistics are for CharPad projects"))
 
 function parsePartSpec(s: String): Result[PartSpec, Failure]
-    let at := getOr(find(s, sub: "="), default: 0)
+    let at := getOr(find(s, part: "="), default: 0)
     let size := byteLength(s)
     if at < 1 or at = size - 1 then
         return badUsage("expected part=file, not {s}")
@@ -221,8 +221,8 @@ function addPart(
     )
     if not isKnown then
         return badUsage("unknown part: {part}")
-    let hasY := isSome(find(spec.path, sub: "\{y}"))
-    let hasX := isSome(find(spec.path, sub: "\{x}"))
+    let hasY := isSome(find(spec.path, part: "\{y}"))
+    let hasX := isSome(find(spec.path, part: "\{x}"))
     if startsWith(part, prefix: "submaps") and (hasX or hasY) then
         case project of
             Project(c):
@@ -250,7 +250,7 @@ function addPart(
 
 { The CharPad or SpritePad format to write, from `--to` or the name of the output. }
 function projectFormat(p: Parsed, output: String): Result[String, Failure]
-    let ending := lowerCase(extension(path(output)))
+    let ending := toLowerCase(extension(path(output)))
     let format := given(p, "to")
     if format = "" then
         case ending of
@@ -267,7 +267,7 @@ function projectFormat(p: Parsed, output: String): Result[String, Failure]
 function parseOrg(specs: List[String]): Result[List[PartAddress], Failure]
     var org: List[PartAddress] := []
     for s in specs do
-        let at := getOr(find(s, sub: "="), default: 0)
+        let at := getOr(find(s, part: "="), default: 0)
         let size := byteLength(s)
         if at < 1 or at = size - 1 then
             return badUsage("--org needs part=ADDR, not {s}")
@@ -359,9 +359,9 @@ function runImport(p: Parsed): Result[List[Output], Failure]
     var leftOut: List[String] := []
     let outputs := try about("", converted(project, output, format: format, leftOut: var leftOut))
     for note in notes do
-        writelnErr("batchpad: {note}")
+        writelnError("batchpad: {note}")
     for line in leftOut do
-        writelnErr("batchpad: {output}: left out {line}")
+        writelnError("batchpad: {output}: left out {line}")
     return Ok(outputs)
 
 function readParts(
@@ -382,7 +382,7 @@ function readParts(
         let unitSize := if spec.part = "chars" then 8 else if spec.part = "sprites" then 64 else 0
         let file := try about("", withoutLoadAddress(data, given(p, "load-address"), unitSize))
         if file.address is Some(a) then
-            add(var notes, "{spec.path}: load address ${lowerCase(hexText(a, digits: 4))}")
+            add(var notes, "{spec.path}: load address ${toLowerCase(toHex(a, digits: 4))}")
         parts[spec.part] := file.data
     return Ok(parts)
 
@@ -494,7 +494,7 @@ function runFromImage(p: Parsed): Result[List[Output], Failure]
     let palette := if paletteFile = "" then Vice else try about(input, readPalette(paletteFile))
     let data := try about(input, readWhole(input))
     let tiles := given(p, "tiles")
-    let size := for part in split(lowerCase(tiles), separator: "x") do parseInteger(part).getOr(0)
+    let size := for part in split(toLowerCase(tiles), separator: "x") do parseInteger(part).getOr(0)
     if tiles <> "" then
         if not isCtmFormat then
             return badUsage("--tiles is for CharPad output")
@@ -585,11 +585,11 @@ function inputName(command: String): String
 function reported(f: Failure): Integer
     case f of
         UsageError(message):
-            writelnErr("batchpad: {message}")
+            writelnError("batchpad: {message}")
             return 2
         InputError(e):
             let place := if e.path = "" then "" else "{e.path}: "
-            writelnErr("batchpad: {place}{e.message}")
+            writelnError("batchpad: {place}{e.message}")
             return 1
 
 { Runs batchpad with `args` and returns its exit code: 0, 1 for an error in the input or a
@@ -600,7 +600,7 @@ export function runCommand(args: List[String]): Integer
         writeln("batchpad {Version}")
         return 0
     if length(args) = 0 then
-        writeErr(usage(cli))
+        writeError(usage(cli))
         return 2
     case parse(cli, args) of
         Err(message):

@@ -56,39 +56,39 @@ function dynamicZ(): List[Byte]
         "f131e121c1febe8813d0e310f05107a09d2dc0c6daea7f1cceed706e87733b9cdb7f6d6e39541aadf0c4a10f7de87fcb",
         "ff003421ff18",
     ]
-    return fromHex(join(parts)).get()
+    return ofHex(join(parts)).value()
 
 function unhex(s: String): List[Byte]
-    return fromHex(s).get()
+    return ofHex(s).value()
 
 function original(): List[Byte]
     var data: List[Byte] := for i := 0 to 2999 do Byte((i * i div 7) mod 251)
-    append(var data, bytes(repeated("hello hello hello ", 50)))
+    append(var data, toBytes(repeated("hello hello hello ", 50)))
     return data
 
 function unzlib(data: List[Byte], maxSize: Option[Integer] := None): Result[List[Byte], String]
-    return decompress(data, ZlibFormat.Zlib, maxSize: maxSize)
+    return decompress(data, Format.Zlib, maxSize: maxSize)
 
 function ungzip(data: List[Byte]): Result[List[Byte], String]
-    return decompress(data, ZlibFormat.Gzip)
+    return decompress(data, Format.Gzip)
 
 function first(data: List[Byte], count: Integer): List[Byte]
     return for i := 0 to count - 1 do data[i]
 
 test "stored, fixed and dynamic blocks"
-    assert unzlib(unhex(StoredZ)) = Ok(bytes("abc"))
-    assert unzlib(unhex(FixedZ)) = Ok(bytes("abcabcabc"))
+    assert unzlib(unhex(StoredZ)) = Ok(toBytes("abc"))
+    assert unzlib(unhex(FixedZ)) = Ok(toBytes("abcabcabc"))
     assert unzlib(dynamicZ()) = Ok(original())
 
 test "gzip"
-    assert ungzip(unhex(GzipData)) = Ok(bytes("abcabcabc"))
+    assert ungzip(unhex(GzipData)) = Ok(toBytes("abcabcabc"))
 
 test "bad data"
     assert unzlib([]).isErr()
-    assert unzlib(bytes("xx not zlib at all")).isErr()
+    assert unzlib(toBytes("xx not zlib at all")).isErr()
     assert unzlib(first(dynamicZ(), count: 41)).isErr()
     assert unzlib(dynamicZ(), maxSize: Some(100)).isErr()
-    assert ungzip(bytes("not gzip, not even close")).isErr()
+    assert ungzip(toBytes("not gzip, not even close")).isErr()
 
 { ------------------------------------------------------- through the Tiled reader }
 
@@ -110,19 +110,19 @@ function cellsOf(data: List[Byte]): List[Integer]
     return cells
 
 test "a zlib layer of dynamic blocks"
-    let m := layerMap(dynamicZ(), "zlib", width: length(original()) div 4).get()
-    assert tileLayer(m).get().gids = cellsOf(original())
+    let m := layerMap(dynamicZ(), "zlib", width: length(original()) div 4).value()
+    assert tileLayer(m).value().gids = cellsOf(original())
 
 test "a gzip layer"
-    let data := concat(bytes("abcabcabc"), [0, 0, 0])
-    let m := layerMap(compress(data, format: ZlibFormat.Gzip), "gzip", width: 3).get()
-    assert tileLayer(m).get().gids = cellsOf(data)
+    let data := concat(toBytes("abcabcabc"), [0, 0, 0])
+    let m := layerMap(compress(data, format: Format.Gzip), "gzip", width: 3).value()
+    assert tileLayer(m).value().gids = cellsOf(data)
 
 test "bad layer data is an error"
     let cells := length(original()) div 4
     assert layerMap(first(dynamicZ(), count: 41), "zlib", width: cells) = Err("layer a: the compressed data ends early")
-    assert layerMap(bytes("xx not zlib at all"), "zlib", width: cells).isErr()
-    assert layerMap(bytes("not gzip, not even close"), "gzip", width: cells).isErr()
+    assert layerMap(toBytes("xx not zlib at all"), "zlib", width: cells).isErr()
+    assert layerMap(toBytes("not gzip, not even close"), "gzip", width: cells).isErr()
     assert layerMap(dynamicZ(), "gzip", width: cells).isErr()
     { More than the layer's cells: the most it may inflate to is 4 bytes a cell. }
     assert layerMap(dynamicZ(), "zlib", width: 25) = Err("layer a: the data decompresses to more than 100 bytes")

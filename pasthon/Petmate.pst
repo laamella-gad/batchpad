@@ -15,24 +15,24 @@ uses Binio, Ctm, Encoding, Json, RawBin, Strings
 
 { ------------------------------------------------------------------------ reading }
 
-function hasMember(j: JValue, key: String): Boolean
-    if j is JObject(members) then
+function hasMember(j: JsonValue, key: String): Boolean
+    if j is JsonObject(members) then
         return any(iter(members), m => m.key = key)
     return false
 
-function number(j: JValue, key: String, first, last: Integer, what: String): Result[Integer, String]
+function number(j: JsonValue, key: String, first, last: Integer, what: String): Result[Integer, String]
     if asInteger(field(j, key)) is Some(n) then
         if n < first or n > last then
             return Err("{what}: {key} {n} is not {first} to {last}")
         return Ok(n)
     return Err("{what} has no {key}")
 
-function array(j: JValue, key: String, what: String): Result[List[JValue], String]
-    if field(j, key) is JArray(found) then
+function array(j: JsonValue, key: String, what: String): Result[List[JsonValue], String]
+    if field(j, key) is JsonArray(found) then
         return Ok(found)
     return Err("{what} has no {key}")
 
-function screensOf(workspace: JValue): Result[List[JValue], String]
+function screensOf(workspace: JsonValue): Result[List[JsonValue], String]
     if not hasMember(workspace, "framebufs") or not hasMember(workspace, "version") then
         return Err("not a Petmate workspace: no version and framebufs")
     if asInteger(field(workspace, "version")) is Some(version) then
@@ -44,7 +44,7 @@ function screensOf(workspace: JValue): Result[List[JValue], String]
 { `p` with the charset `name` of the workspace's own. }
 function withFont(
     p: Project,
-    workspace: JValue,
+    workspace: JsonValue,
     name: String,
     what: String,
 ): Result[Project, String]
@@ -54,7 +54,7 @@ function withFont(
     let font := field(fonts, name)
     p.screen.fontName := asString(field(font, "name")).getOr("")
     let charset := "charset {name}"
-    if not (field(font, "font") is JObject(_)) then
+    if not (field(font, "font") is JsonObject(_)) then
         return Err("{charset} has no font")
     let bits := try array(field(font, "font"), "bits", what: charset)
     let size := length(bits)
@@ -69,10 +69,10 @@ function withFont(
 
 { Reads screen `screen` (from 0) of a Petmate workspace. }
 export function parsePetmate(data: List[Byte], screen: Integer): Result[Project, String]
-    let parsed := parse(fromBytes(data))
+    let parsed := parse(ofBytes(data))
     if parsed is Err(message) then
         return Err("not a Petmate workspace: {message}")
-    let workspace := parsed.get()
+    let workspace := parsed.value()
     let screens := try screensOf(workspace)
     let count := length(screens)
     if screen < 0 or screen >= count then
@@ -118,7 +118,7 @@ export function parsePetmate(data: List[Byte], screen: Integer): Result[Project,
 
 { ------------------------------------------------------------------------ writing }
 
-function member(key: String, value: JValue): Member
+function member(key: String, value: JsonValue): Member
     return Member(key: key, value: value)
 
 { The lines for what Petmate has no room for, whatever the cells are. }
@@ -151,16 +151,16 @@ function cellColour(p: Project, i: Integer, shape: Integer): Byte
     return if shape < length(p.chars) then p.chars[shape].colours[0] else 0
 
 { The chars of `p` as a charset of the workspace. }
-function fontJson(p: Project): JValue
-    var bits: List[JValue] := []
+function fontJson(p: Project): JsonValue
+    var bits: List[JsonValue] := []
     for i := 0 to 255 do
         let c := if i < length(p.chars) then p.chars[i] else CharDef()
         for b in c.data do
             add(var bits, number(Integer(b)))
     let order := for i := 0 to 255 do number(i)
     let name := if p.screen.fontName <> "" then p.screen.fontName else "charset"
-    let font := JObject([member("bits", JArray(bits)), member("charOrder", JArray(order))])
-    return JObject([member("name", JString(name)), member("font", font)])
+    let font := JsonObject([member("bits", JsonArray(bits)), member("charOrder", JsonArray(order))])
+    return JsonObject([member("name", JsonString(name)), member("font", font)])
 
 { Formats `p` as a Petmate workspace with one screen. What Petmate can't hold is left out,
   with a line in `leftOut` for each: multicolour and ECM (written as hires; ECM cells keep
@@ -188,9 +188,9 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
     leaveOutExtras(p, var leftOut)
     let isEcm := p.displayMode = DisplayMode.EcmText
     var lost := 0
-    var rows: List[JValue] := []
+    var rows: List[JsonValue] := []
     for y := 0 to p.mapHeight - 1 do
-        var row: List[JValue] := []
+        var row: List[JsonValue] := []
         for x := 0 to p.mapWidth - 1 do
             let i := y * p.mapWidth + x
             var code := Integer(p.map[i])
@@ -200,8 +200,8 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
             if code > 255 then
                 inc(var lost)
                 code := 0
-            add(var row, JObject([member("code", number(code)), member("color", number(colour))]))
-        add(var rows, JArray(row))
+            add(var row, JsonObject([member("code", number(code)), member("color", number(colour))]))
+        add(var rows, JsonArray(row))
     if lost > 0 then
         let cells := counted(lost, "map cells")
         add(var leftOut, "{cells} using chars past 256 (now char 0)")
@@ -211,21 +211,21 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
         member("height", number(p.mapHeight)),
         member("backgroundColor", number(Integer(p.chipColours[0] and $0F))),
         member("borderColor", number(Integer(p.screen.border and $0F))),
-        member("charset", JString(if isRom then p.screen.romChars else "custom_1")),
+        member("charset", JsonString(if isRom then p.screen.romChars else "custom_1")),
     ]
     if p.screen.name <> "" then
-        add(var screen, member("name", JString(p.screen.name)))
-    add(var screen, member("framebuf", JArray(rows)))
+        add(var screen, member("name", JsonString(p.screen.name)))
+    add(var screen, member("framebuf", JsonArray(rows)))
     let fonts: List[Member] := if isRom then [] else [member("custom_1", fontJson(p))]
-    let workspace := JObject(
+    let workspace := JsonObject(
         [
             member("version", number(2)),
-            member("screens", JArray([number(0)])),
-            member("framebufs", JArray([JObject(screen)])),
-            member("customFonts", JObject(fonts)),
+            member("screens", JsonArray([number(0)])),
+            member("framebufs", JsonArray([JsonObject(screen)])),
+            member("customFonts", JsonObject(fonts)),
         ],
     )
-    return Ok(bytes(toString(workspace)))
+    return Ok(toBytes(toString(workspace)))
 
 { Looks like a Petmate workspace: a JSON object with framebufs. }
 export function isPetmate(data: List[Byte]): Boolean
@@ -234,5 +234,5 @@ export function isPetmate(data: List[Byte]): Boolean
         inc(var start)
     if start = length(data) or data[start] <> $7B then
         return false
-    let text := fromBytes(data)
-    return isSome(find(text, sub: "\"framebufs\"")) and isSome(find(text, sub: "\"version\""))
+    let text := ofBytes(data)
+    return isSome(find(text, part: "\"framebufs\"")) and isSome(find(text, part: "\"version\""))

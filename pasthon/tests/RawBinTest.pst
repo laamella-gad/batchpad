@@ -40,7 +40,7 @@ function charProject(
     return p
 
 function part(p: Project, name: String, o: BinOptions := BinOptions()): List[Byte]
-    return binPart(p, name, o).get()
+    return binPart(p, name, o).value()
 
 function fails(p: Project, name: String, o: BinOptions := BinOptions()): Boolean
     return binPart(p, name, o).isErr()
@@ -197,12 +197,12 @@ function spriteProject(): SpriteProject
 
 test "sprites in each attribute style"
     let p := spriteProject()
-    let s := binPart(p, "sprites").get()
+    let s := binPart(p, "sprites").value()
     assert length(s) = 128
     assert s[0] = 1 and s[62] = $EE and s[63] = $81 and s[64] = 2 and s[127] = $1E
-    let seuck := binPart(p, "sprites", BinOptions(spriteAttribs: SpriteAttribStyle.Seuck)).get()
+    let seuck := binPart(p, "sprites", BinOptions(spriteAttribs: SpriteAttribStyle.Seuck)).value()
     assert seuck[63] = $11 and seuck[127] = $0E
-    let blank := binPart(p, "sprites", BinOptions(spriteAttribs: SpriteAttribStyle.Blank)).get()
+    let blank := binPart(p, "sprites", BinOptions(spriteAttribs: SpriteAttribStyle.Blank)).value()
     assert blank[63] = 0 and blank[127] = 0
     assert binPart(p, "sprite-attribs") = Ok([$81, $1E])
 

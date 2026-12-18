@@ -33,12 +33,12 @@ function input(name: String): String
 
 { `name` in the test's folder `t`. }
 function at(t: Path, name: String): String
-    return toString(resolved(t, rest: name))
+    return toString(resolve(t, rest: name))
 
 { Runs batchpad with `args` in a child process, its output going to files in `t`. }
 unsafe function batchpad(t: Path, args: List[String]): Ran
-    let outPath := resolved(t, rest: ".stdout")
-    let errPath := resolved(t, rest: ".stderr")
+    let outPath := resolve(t, rest: ".stdout")
+    let errPath := resolve(t, rest: ".stderr")
     let pid := fork()
     if pid = 0 then
         let flags := CInt(1 + $40 + $200)  { O_WRONLY, O_CREAT, O_TRUNC }
@@ -52,8 +52,8 @@ unsafe function batchpad(t: Path, args: List[String]): Ran
     assert waitpid(pid, addr(var status), options: CInt(0)) = pid
     let s := Integer(status)
     let code := if (s and $7F) = 0 then (s shr 8) and $FF else -(s and $7F)
-    let out := readWhole(toString(outPath)).get()
-    let err := fromBytes(readWhole(toString(errPath)).get())
+    let out := readWhole(toString(outPath)).value()
+    let err := ofBytes(readWhole(toString(errPath)).value())
     _ := removeFile(outPath)
     _ := removeFile(errPath)
     return Ran(code: code, out: out, err: err)
@@ -64,30 +64,30 @@ function code(t: Path, args: List[String]): Integer
 
 { The standard output of batchpad with `args`, as text. }
 function shown(t: Path, args: List[String]): String
-    return fromBytes(batchpad(t, args).out)
+    return ofBytes(batchpad(t, args).out)
 
 function text(r: Ran): String
-    return fromBytes(r.out)
+    return ofBytes(r.out)
 
 function has(s, part: String): Boolean
-    return isSome(find(s, sub: part))
+    return isSome(find(s, part: part))
 
 function bytesOf(name: String): List[Byte]
-    return readWhole(name).get()
+    return readWhole(name).value()
 
 function exists(name: String): Boolean
     return isFile(path(name))
 
 unsafe procedure writeFile(name: String, data: List[Byte])
-    let f := create(path(name)).get()
-    _ := writeBytes(f, data).get()
-    _ := close(f).get()
+    let f := create(path(name)).value()
+    _ := writeBytes(f, data).value()
+    _ := close(f).value()
 
 function readCtm(name: String): Project
-    return parseCtm(bytesOf(name)).get()
+    return parseCtm(bytesOf(name)).value()
 
 function readSpd(name: String): SpriteProject
-    return parseSpd(bytesOf(name)).get()
+    return parseSpd(bytesOf(name)).value()
 
 { The bytes `first` to `last` of `b`. }
 function slice(b: List[Byte], first, last: Integer): List[Byte]
@@ -104,7 +104,7 @@ function containsBytes(b, part: List[Byte]): Boolean
 
 { When `name` last changed. }
 function modified(name: String): Instant
-    return fileInfo(path(name)).get().modified
+    return fileInfo(path(name)).value().modified
 
 { Sets when `name` last changed (and was last read) to `seconds` since 1970. }
 unsafe procedure setModified(name: String, seconds: Integer)
@@ -114,7 +114,7 @@ unsafe procedure setModified(name: String, seconds: Integer)
     assert utimes(toCString(name), cast[Pointer](addr(var times))) = 0
 
 function newFolder(): Path
-    return tempDir().get()
+    return tempDirectory().value()
 
 { ------------------------------------------------------------------ command line }
 
@@ -201,7 +201,7 @@ test ".spr and .spr.inf"
     assert code(t, ["convert", input("spd5/sprites.spd"), at(t, "o.spr")]) = 0
     let inf := bytesOf(at(t, "o.spr.inf"))
     assert length(inf) = 3
-    assert parseSpr(bytesOf(at(t, "o.spr")), inf: inf).get().version = SprVersion
+    assert parseSpr(bytesOf(at(t, "o.spr")), inf: inf).value().version = SprVersion
     assert code(t, ["convert", src, "-", "--to", "spr"]) = 1
 
 test "Spritemate .spm"
@@ -626,10 +626,10 @@ test "c"
     let source := at(t, "c.c")
     let anims := input("spd5/tiles_anims.spd")
     assert code(t, ["c", anims, "-o", source, "--header", header]) = 0
-    let headerText := fromBytes(bytesOf(header))
+    let headerText := ofBytes(bytesOf(header))
     assert has(headerText, "#pragma compile(\"c.c\")\n")
     assert has(headerText, "extern const unsigned char spriteset_data[];\n")
-    assert has(fromBytes(bytesOf(source)), "#include \"c.h\"\n")
+    assert has(ofBytes(bytesOf(source)), "#include \"c.h\"\n")
     assert code(t, ["c", anims, "--header", header]) = 2
     assert code(t, ["c", anims, "-o", header, "--header", header]) = 2
     assert code(t, ["c", anims, "--prefix", "1"]) = 1
@@ -646,8 +646,8 @@ test "png"
     assert slice(png, 16, last: 23) = [0, 0, 0, $C0, 0, 0, 0, $60]
     let sprites := batchpad(t, ["png", input("spd5/sprites.spd"), "sprites", "--columns", "3"])
     assert sprites.code = 0 and startsWith(sprites.out, [$89, 80, 78, 71])
-    let pal := join(for i := 0 to 15 do "#{hexText(i, digits: 2)}0000\n")
-    writeFile(at(t, "red.pal"), bytes(pal))
+    let pal := join(for i := 0 to 15 do "#{toHex(i, digits: 2)}0000\n")
+    writeFile(at(t, "red.pal"), toBytes(pal))
     assert code(t, ["png", src, "chars", "--palette", at(t, "red.pal"), "-o", at(t, "red.png")]) = 0
     assert containsBytes(bytesOf(at(t, "red.png")), [0, 0, 0, 1, 0, 0])
     assert code(t, ["png", src, "chars", "--palette", at(t, "nope.pal")]) = 1

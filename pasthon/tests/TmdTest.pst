@@ -6,18 +6,18 @@ unit TmdTest
 uses AsmOut from "..", Ctm from "..", InOut from "..", Listing from "..", RawBin from "..", Strings, Tmd from ".."
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/tmd/{name}").get()
+    return readWhole("../../tests/files/tmd/{name}").value()
 
 function project(name: String): Project
-    return parseTmd(fileBytes(name)).get()
+    return parseTmd(fileBytes(name)).value()
 
 function tmd(p: Project): List[Byte]
     var leftOut: List[String] := []
-    return toTmd(p, var leftOut).get()
+    return toTmd(p, var leftOut).value()
 
 function asmText(p: Project): String
     let o := SourceOptions()
-    return fromBytes(toAsm(listing(p, o).get(), Dialect.Tass64, "", o).get())
+    return ofBytes(toAsm(listing(p, o).value(), Dialect.Tass64, "", o).value())
 
 test "hires"
     let p := project("hires.tmd")
@@ -43,14 +43,14 @@ test "multicolour with a trigger map"
 test "round trips"
     for name in ["hires.tmd", "multicolour.tmd"] do
         let data := fileBytes(name)
-        assert tmd(parseTmd(data).get()) = data, name
+        assert tmd(parseTmd(data).value()) = data, name
         { via a CTM: the trigger map is left out there }
         var leftOut: List[String] := []
-        let back := parseCtm(toCtm(parseTmd(data).get(), 9, var leftOut).get()).get()
+        let back := parseCtm(toCtm(parseTmd(data).value(), 9, var leftOut).value()).value()
         assert (length(leftOut) > 0) = (name = "multicolour.tmd"), name
         var p := back
         p.version := 0
-        assert length(tmd(p)) = length(data) - length(parseTmd(data).get().triggers), name
+        assert length(tmd(p)) = length(data) - length(parseTmd(data).value().triggers), name
 
 test "detection and bad files"
     assert isTmd(fileBytes("hires.tmd"))
@@ -76,7 +76,7 @@ test "writing other projects"
     p.tiles[0].colours[0] := 3
     p.tiles[1].colours[0] := 5
     var leftOut: List[String] := []
-    var back := parseTmd(toTmd(p, var leftOut).get()).get()
+    var back := parseTmd(toTmd(p, var leftOut).value()).value()
     assert back.chars[1].colours[0] = 5 and back.chars[0].colours[0] = 3
     assert length(leftOut) = 0
     var extra := Tile(cells: for i := 1 to 16 do UInt16(0))
@@ -85,7 +85,7 @@ test "writing other projects"
     { char 1 is in tile 1 too, coloured 5 }
     p.tiles[2].cells[0] := 1
     _ := toTmd(p, var leftOut)
-    assert length(leftOut) = 1 and find(leftOut[0], sub: "tile colours").isSome()
+    assert length(leftOut) = 1 and find(leftOut[0], part: "tile colours").isSome()
 
     p := project("hires.tmd")
     p.tiles[0].tag := 4
@@ -94,15 +94,15 @@ test "writing other projects"
         add(var p.chars, CharDef())
     p.tiles[1].cells[0] := 290
     leftOut := []
-    back := parseTmd(toTmd(p, var leftOut).get()).get()
+    back := parseTmd(toTmd(p, var leftOut).value()).value()
     assert length(back.chars) = 256 and back.tiles[1].cells[0] = 0
     assert length(leftOut) = 4
 
     p.displayMode := DisplayMode.HiresBitmap
     assert toTmd(p, var leftOut).isErr()
-    p := withoutTiles(project("hires.tmd")).get()
+    p := withoutTiles(project("hires.tmd")).value()
     assert toTmd(p, var leftOut).isErr()
 
 test "assembler"
-    assert find(asmText(project("multicolour.tmd")), sub: "triggermap_data").isSome()
-    assert find(asmText(project("hires.tmd")), sub: "triggermap_data").isNone()
+    assert find(asmText(project("multicolour.tmd")), part: "triggermap_data").isSome()
+    assert find(asmText(project("hires.tmd")), part: "triggermap_data").isNone()

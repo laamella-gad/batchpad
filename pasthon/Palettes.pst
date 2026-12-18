@@ -87,16 +87,16 @@ export function parsePalette(text: String): Result[Palette, String]
             return Err("a palette has 16 colours, found more")
         let digits := slice(hex, min(1, byteLength(hex)), byteLength(hex))
         let valid := startsWith(hex, prefix: "#") and byteLength(hex) = 7
-        if not valid or not all(chars(digits), c => isHexDigit(c)) then
+        if not valid or not all(toChars(digits), c => isHexDigit(c)) then
             return Err("colour {length(palette)}: expected #RRGGBB, found {hex}")
-        add(var palette, parseInteger(digits, base: 16).get())
+        add(var palette, parseInteger(digits, base: 16).value())
     if length(palette) <> 16 then
         return Err("a palette has 16 colours, found {length(palette)}")
     return Ok(palette)
 
 export function readPalette(path: String): Result[Palette, String]
     if readWhole(path) is Ok(data) then
-        case parsePalette(fromBytes(data)) of
+        case parsePalette(ofBytes(data)) of
             Ok(palette): return Ok(palette)
             Err(message): return Err("{path}: {message}")
     return Err("{path}: cannot open")

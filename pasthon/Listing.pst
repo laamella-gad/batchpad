@@ -107,7 +107,7 @@ export function size(b: Block): Integer
 
 { `n` in hexadecimal as assemblers write it: `$1f`. }
 export function dollarHex(n: Integer): String
-    return "${lowerCase(hexText(n))}"
+    return "${toLowerCase(toHex(n))}"
 
 { The address `--org` gives `part`. `map` also names `map-lo`, the start of a split map. }
 export function addressFor(o: SourceOptions, part: String): Option[Integer]
@@ -224,10 +224,10 @@ const
     NoTiles = "the project has no tiles"
 
 function isEventLabel(s: String): Boolean
-    let text := bytes(s)
+    let text := toBytes(s)
     if length(text) = 0 or text[0] < 65 or text[0] = 95 then
         return false
-    return all(iter(text), c => isNameByte(c)) and not (lowerCase(s) in Reserved)
+    return all(iter(text), c => isNameByte(c)) and not (toLowerCase(s) in Reserved)
 
 { CharPad's tile event jump table: a pointer per tile to a label made from its name, and an
   empty routine per label unless `eventStubs` is off. }
@@ -244,7 +244,7 @@ function eventBlocks(p: Project, o: SourceOptions): Result[List[Block], String]
     for i := 0 to length(p.tiles) - 1 do
         var label := null
         if length(p.tiles[i].name) > 0 then
-            let name := fromBytes(p.tiles[i].name)
+            let name := ofBytes(p.tiles[i].name)
             label := if o.altEventLabels then name else "chtl_{name}_event"
             if not isEventLabel("{o.prefix}{label}") then
                 let cant := "which can't be the label {o.prefix}{label}"
@@ -697,7 +697,7 @@ export function listing(p: SpriteProject, o: SourceOptions): Result[SourceListin
 
 { A layer name as part of a label. }
 function labelPart(s: String): String
-    return fromBytes(for c in bytes(s) do if isNameByte(c) then c else 95)
+    return ofBytes(for c in toBytes(s) do if isNameByte(c) then c else 95)
 
 { The names of the tiles: their class, or else their property `name`. }
 function tileNames(s: Tileset): List[List[Byte]]
@@ -706,7 +706,7 @@ function tileNames(s: Tileset): List[List[Byte]]
     for k in s.tiles do
         if k.id >= 0 then
             let name := if k.class <> "" then k.class else propertyValue(k.properties, "name")
-            names[k.id] := bytes(name)
+            names[k.id] := toBytes(name)
     return names
 
 function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Block], String]
@@ -827,7 +827,7 @@ export function hexRows(bytes: List[Byte], mark: String): List[String]
     var rows: List[String] := []
     var row: List[String] := []
     for i := 0 to length(bytes) - 1 do
-        add(var row, "{mark}{lowerCase(hexText(Integer(bytes[i]), digits: 2))}")
+        add(var row, "{mark}{toLowerCase(toHex(Integer(bytes[i]), digits: 2))}")
         if length(row) = 16 or i = length(bytes) - 1 then
             add(var rows, join(row, separator: ","))
             row := []
@@ -846,4 +846,4 @@ export function rowsOfFour(texts: List[String]): List[String]
 { `lines` as a file, every line ended. }
 export function joinedLines(lines: List[String], crlf: Boolean): List[Byte]
     let ending := if crlf then "\r\n" else "\n"
-    return bytes("{join(lines, separator: ending)}{ending}")
+    return toBytes("{join(lines, separator: ending)}{ending}")

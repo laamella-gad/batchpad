@@ -149,11 +149,11 @@ function base64Cells(
         return Err("{what}: {compression} compressed data isn't supported; {fix}, {csv}")
     let packed := join(for c in text do if not isWhiteSpace(c) then toString(c))
     var data: List[Byte] := []
-    case fromBase64(packed) of
+    case ofBase64(packed) of
         Ok(decoded): data := decoded
         Err(message): return Err("{what}: bad base64: {message}")
     if compression <> "" then
-        let format := if compression = "zlib" then ZlibFormat.Zlib else ZlibFormat.Gzip
+        let format := if compression = "zlib" then Format.Zlib else Format.Gzip
         case decompress(data, format, maxSize: Some(max(1, count * 4))) of
             Ok(plain): data := plain
             Err(message): return Err("{what}: {message}")
@@ -421,7 +421,7 @@ export function parseTmx(text: String): Result[TiledMap, String]
     let parsed := Xml.parse(text)
     if parsed is Err(message) then
         return Err("not a Tiled map: {message}")
-    let root := parsed.get().root
+    let root := parsed.value().root
     if tag(root) <> "map" then
         return Err("not a Tiled map (no <map>)")
     let orientation := attributeText(root, "orientation")
@@ -443,11 +443,11 @@ export function parseTmx(text: String): Result[TiledMap, String]
 
 { ------------------------------------------------------------------------- JSON }
 
-function textOf(j: JValue, key: String): String
+function textOf(j: JsonValue, key: String): String
     return asString(field(j, key)).getOr("")
 
 { The member `key` as a number; `default` when there is none. }
-function integerOf(j: JValue, key: String, default: Integer := 0): Result[Integer, String]
+function integerOf(j: JsonValue, key: String, default: Integer := 0): Result[Integer, String]
     let value := field(j, key)
     if isNull(value) then
         return Ok(default)
@@ -456,38 +456,38 @@ function integerOf(j: JValue, key: String, default: Integer := 0): Result[Intege
     return Err("\"{key}\" is not a number: {toString(value)}")
 
 { The member `key` as a number, 0 when it isn't one. }
-function realOf(j: JValue, key: String): Real
-    if field(j, key) is JNumber(digits) then
+function realOf(j: JsonValue, key: String): Real
+    if field(j, key) is JsonNumber(digits) then
         return parseReal(digits).getOr(0.0)
     return 0.0
 
-function classOf(j: JValue): String
+function classOf(j: JsonValue): String
     return asString(field(j, "class")).getOr(textOf(j, "type"))
 
 { The value of a property as text. }
-function valueText(j: JValue): String
+function valueText(j: JsonValue): String
     case j of
-        JString(s):
+        JsonString(s):
             return s
-        JNull(_):
+        JsonNull(_):
             return ""
-        JNumber(digits):
+        JsonNumber(digits):
             if isNone(asInteger(j)) and parseReal(digits) is Ok(x) then
                 return "{x}"
             return digits
         else:
             return toString(j)
 
-function jsonProperties(j: JValue): List[Property]
+function jsonProperties(j: JsonValue): List[Property]
     var found: List[Property] := []
     for p in items(field(j, "properties")) do
-        if p is JObject(_) then
+        if p is JsonObject(_) then
             let kind := asString(field(p, "type")).getOr("string")
             let value := valueText(field(p, "value"))
             add(var found, Property(name: textOf(p, "name"), kind: kind, value: value))
     return found
 
-function jsonTileset(j: JValue): Result[Tileset, String]
+function jsonTileset(j: JsonValue): Result[Tileset, String]
     var t := Tileset(
         firstGid: try integerOf(j, "firstgid", default: 1),
         source: textOf(j, "source"),
@@ -511,13 +511,13 @@ function jsonTileset(j: JValue): Result[Tileset, String]
         add(var t.tiles, tile)
     return Ok(t)
 
-function hasMember(j: JValue, key: String): Boolean
-    if j is JObject(members) then
+function hasMember(j: JsonValue, key: String): Boolean
+    if j is JsonObject(members) then
         return any(iter(members), m => m.key = key)
     return false
 
-function jsonObject(j: JValue): Result[TiledObject, String]
-    if not (j is JObject(_)) then
+function jsonObject(j: JsonValue): Result[TiledObject, String]
+    if not (j is JsonObject(_)) then
         return Err("an object is not a JSON object: {toString(j)}")
     var o := TiledObject(
         id: try integerOf(j, "id"),
@@ -548,7 +548,7 @@ function jsonObject(j: JValue): Result[TiledObject, String]
 
 { The `count` cells in the member `data` of a layer or a chunk. }
 function jsonCells(
-    j: JValue,
+    j: JsonValue,
     encoding: String,
     compression: String,
     count: Integer,
@@ -557,7 +557,7 @@ function jsonCells(
     if not hasMember(j, "data") then
         return Err("{what} has no data")
     case field(j, "data") of
-        JArray(numbers):
+        JsonArray(numbers):
             var gids: List[Integer] := []
             for v in numbers do
                 let gid := asInteger(v).getOr(-1)
@@ -565,7 +565,7 @@ function jsonCells(
                     return Err("{what}: not a tile number: {toString(v)}")
                 add(var gids, gid)
             return counted(gids, count, what)
-        JString(text):
+        JsonString(text):
             return decoded(
                 text,
                 encoding: if encoding = "" then "base64" else encoding,
@@ -576,7 +576,7 @@ function jsonCells(
         else:
             return Err("{what}: the data is not a list")
 
-function jsonTileLayer(j: JValue, name: String): Result[TileLayer, String]
+function jsonTileLayer(j: JsonValue, name: String): Result[TileLayer, String]
     let what := "layer {name}"
     var layer := TileLayer(
         name: name,
@@ -587,7 +587,7 @@ function jsonTileLayer(j: JValue, name: String): Result[TileLayer, String]
     )
     let encoding := textOf(j, "encoding")
     let compression := textOf(j, "compression")
-    if field(j, "chunks") is JArray(list) then
+    if field(j, "chunks") is JsonArray(list) then
         var chunks: List[Chunk] := []
         for c in list do
             var chunk := Chunk(
@@ -614,7 +614,7 @@ function jsonTileLayer(j: JValue, name: String): Result[TileLayer, String]
     return Ok(layer)
 
 { `m` with the layers in the list `layers` added, their names after `prefix`. }
-function withJsonLayers(m: TiledMap, layers: JValue, prefix: String): Result[TiledMap, String]
+function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[TiledMap, String]
     for c in items(layers) do
         let name := "{prefix}{textOf(c, "name")}"
         case textOf(c, "type") of
@@ -643,7 +643,7 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
     let parsed := Json.parse(text)
     if parsed is Err(message) then
         return Err("not a Tiled map: {message}")
-    let j := parsed.get()
+    let j := parsed.value()
     if not hasMember(j, "layers") or not hasMember(j, "tilewidth") then
         return Err("not a Tiled map (no layers or tilewidth)")
     let orientation := asString(field(j, "orientation")).getOr("orthogonal")
@@ -671,13 +671,13 @@ export function folderOf(path: String): String
 
 { The file `name` that a file in `folder` names. }
 function inFolder(folder: String, name: String): String
-    return toString(normalized(resolved(path(folder), rest: name)))
+    return toString(normalize(resolve(path(folder), rest: name)))
 
 { The text of the file at `path`, a `what` that the map calls `name`. }
 function readNamed(path: String, name: String, what: String): Result[String, String]
     if not isFile(Paths.path(path)) then
         return Err("can't find the {what} {name} (looked for {path})")
-    return Ok(fromBytes(try readWhole(path)))
+    return Ok(ofBytes(try readWhole(path)))
 
 function isXml(text: String): Boolean
     return startsWith(trim(text), prefix: "<")
@@ -758,7 +758,7 @@ function mapGid(
     return Err("{what} uses tileset {t.tileset.source} that isn't listed in the map")
 
 function absolute(path: String): String
-    return toString(normalized(resolved(currentDir(), rest: Paths.path(path))))
+    return toString(normalize(resolve(currentDirectory(), rest: Paths.path(path))))
 
 { `o` with what its template `t` has and the object doesn't set itself: name, class, size,
   properties and the tile. The object keeps its `template`. }

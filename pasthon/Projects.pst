@@ -43,14 +43,14 @@ function isTiled(name: String, data: List[Byte]): Boolean
         return true
     let first := firstByte(data)
     if Integer(first) = LessThan then
-        return isSome(find(fromBytes(data), sub: "<map"))
+        return isSome(find(ofBytes(data), part: "<map"))
     if Integer(first) = OpenBrace and endsWith(name, suffix: ".json") then
-        return isSome(find(fromBytes(data), sub: "\"layers\""))
+        return isSome(find(ofBytes(data), part: "\"layers\""))
     return false
 
 { The format of `data`, read from `path`: one of the names of `--input-format`. }
 function detected(path: String, data: List[Byte]): Result[String, String]
-    let name := lowerCase(path)
+    let name := toLowerCase(path)
     let size := length(data)
     if endsWith(name, suffix: ".a") and size = SeuckASize then
         return Ok("seuck-a")
@@ -140,9 +140,9 @@ function readProject(
         "seuck-i-sprites":
             return Ok(try parseSeuckISprites(data))
         "tmx":
-            return Ok(try withNamedFiles(try parseTmx(fromBytes(data)), folderOf(path)))
+            return Ok(try withNamedFiles(try parseTmx(ofBytes(data)), folderOf(path)))
         "tiled-json":
-            return Ok(try withNamedFiles(try parseTiledJson(fromBytes(data)), folderOf(path)))
+            return Ok(try withNamedFiles(try parseTiledJson(ofBytes(data)), folderOf(path)))
         else:
             return Err("unknown input format: {kind}")
 
@@ -170,7 +170,7 @@ export function loadProject(
 
 { The format that the extension of `path` stands for. }
 export function formatOf(path: String): Option[String]
-    return get(OutputFormats, lowerCase(extension(Paths.path(path))))
+    return get(OutputFormats, toLowerCase(extension(Paths.path(path))))
 
 { The number after `prefix` in an output format such as `ctm9`. }
 export function formatVersion(format: String, prefix: String): Option[Integer]
@@ -276,7 +276,7 @@ function tiledFiles(
     { A folder can't be written as a map, as no file can be opened by that name. }
     if endsWith(path, suffix: "/") or name(Paths.path(path)) = "" then
         return Err("cannot open: {path}")
-    let imagePath := withExtension(Paths.path(path), ext: ".png")
+    let imagePath := withExtension(Paths.path(path), extension: ".png")
     let sheet := try tileSheet(p)
     let m := try fromProject(p, name(imagePath), sheet, var leftOut)
     let palette := if p.ted then tedPalette() else Vice

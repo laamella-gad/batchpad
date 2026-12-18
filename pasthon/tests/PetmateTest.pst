@@ -6,21 +6,21 @@ unit PetmateTest
 uses Ctm from "..", InOut from "..", Json, Petmate from "..", RawBin from "..", Strings
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/petmate/{name}").get()
+    return readWhole("../../tests/files/petmate/{name}").value()
 
 function project(name: String): Project
-    return parsePetmate(fileBytes(name), 0).get()
+    return parsePetmate(fileBytes(name), 0).value()
 
 function petmate(p: Project): List[Byte]
     var leftOut: List[String] := []
-    return toPetmate(p, var leftOut).get()
+    return toPetmate(p, var leftOut).value()
 
 function refused(text: String): Boolean
-    return parsePetmate(bytes(text), 0).isErr()
+    return parsePetmate(toBytes(text), 0).isErr()
 
 test "reads screens with the ROM charsets"
     let data := fileBytes("screens.petmate")
-    let p := parsePetmate(data, 0).get()
+    let p := parsePetmate(data, 0).value()
     { Nim's `petmateScreens`: the count of screens is in every screen read }
     assert p.screen.screens = 2
     assert p.displayMode = DisplayMode.HiresText and p.colouring = ColouringMethod.PerChar
@@ -35,7 +35,7 @@ test "reads screens with the ROM charsets"
     assert p.chars[3].colours[0] = 1
     { unused }
     assert p.chars[200].colours[0] = 14
-    let q := parsePetmate(data, 1).get()
+    let q := parsePetmate(data, 1).value()
     assert q.mapWidth = 2 and q.screen.romChars = "lower" and q.screen.name = ""
     assert parsePetmate(data, 2).isErr()
 
@@ -55,9 +55,9 @@ test "writes the file we made"
     assert petmate(project("custom.petmate")) = fileBytes("custom.petmate")
     let data := fileBytes("screens.petmate")
     for screen := 0 to 1 do
-        let p := parsePetmate(data, screen).get()
+        let p := parsePetmate(data, screen).value()
         assert p.screen.screens = 2
-        var q := parsePetmate(petmate(p), 0).get()
+        var q := parsePetmate(petmate(p), 0).value()
         assert q.screen.screens = 1
         q.screen.screens := 2
         assert q = p, "screen {screen}"
@@ -74,10 +74,10 @@ test "a CharPad project as a Petmate screen"
     p.displayMode := DisplayMode.MulticolourText
     p.chars[0].material := 1
     var leftOut: List[String] := []
-    let j := parse(fromBytes(toPetmate(p, var leftOut).get())).get()
+    let j := parse(ofBytes(toPetmate(p, var leftOut).value())).value()
     assert length(leftOut) = 2
-    assert find(leftOut[0], sub: "multicolour").isSome()
-    assert find(leftOut[1], sub: "materials").isSome()
+    assert find(leftOut[0], part: "multicolour").isSome()
+    assert find(leftOut[1], part: "materials").isSome()
     let fb := items(field(j, "framebufs"))[0]
     assert asString(field(fb, "charset")) = Some("custom_1")
     assert asInteger(field(fb, "borderColor")) = Some(0)
@@ -92,7 +92,7 @@ test "a CharPad project as a Petmate screen"
     p.mapWidth := 2
     p.mapHeight := 1
     p.map := [1, 0]
-    let q := parsePetmate(petmate(p), 0).get()
+    let q := parsePetmate(petmate(p), 0).value()
     assert q.mapWidth = 2 and q.mapHeight = 2 and q.map = [3, 1, 4, 2]
 
 test "what CTM can't hold is left out"

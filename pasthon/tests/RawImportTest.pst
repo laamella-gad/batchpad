@@ -43,7 +43,7 @@ function charProject(
 function exported(p: Project, names: List[String], o: BinOptions := BinOptions()): PartFiles
     var parts: PartFiles := [:]
     for n in names do
-        parts[n] := binPart(p, n, o).get()
+        parts[n] := binPart(p, n, o).value()
     return parts
 
 function tileCells(p: Project): List[List[UInt16]]
@@ -82,7 +82,7 @@ test "round trip of everything with 16-bit cells"
     let p := charProject()
     let names := ["chars", "char-attribs", "tiles-lo", "tiles-hi", "tile-tags", "map-lo", "map-hi"]
     let o := ImportOptions(cells: CellFormat.Bits16, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 2)
-    let q := importCtm(exported(p, names, BinOptions(cells: CellFormat.Bits16)), o, importedCtm()).get()
+    let q := importCtm(exported(p, names, BinOptions(cells: CellFormat.Bits16)), o, importedCtm()).value()
     var expected: List[CharDef] := []
     for c in p.chars do
         var e := CharDef(data: c.data, material: c.material)
@@ -101,7 +101,7 @@ test "cell widths"
         let names := if isSplit(cells) then ["tiles-lo", "tiles-hi", "map-lo", "map-hi"] else ["tiles", "map"]
         let parts := exported(p, concat(["chars"], names), BinOptions(cells: cells))
         let o := ImportOptions(cells: cells, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 2)
-        let q := importCtm(parts, o, importedCtm()).get()
+        let q := importCtm(parts, o, importedCtm()).value()
         assert tileCells(q) = tileCells(p), cellFormatName(cells)
         assert q.map = p.map, cellFormatName(cells)
     { 12 bits with an odd cell count: the last nibble is padding. }
@@ -109,13 +109,13 @@ test "cell widths"
     parts["map-lo"] := [1, 2, 3]
     parts["map-hi"] := [$12, $30]
     let q := importCtm(parts, ImportOptions(cells: CellFormat.Bits12, mapWidth: 3, mapHeight: 1), importedCtm())
-    assert q.get().map = [$101, $202, $303]
+    assert q.value().map = [$101, $202, $303]
 
 test "8-bit cells"
     var parts: PartFiles := [:]
     parts["chars"] := zeros(16)
     parts["map"] := [0, 1, 1, 0]
-    let q := importCtm(parts, ImportOptions(mapWidth: 2, mapHeight: 2), importedCtm()).get()
+    let q := importCtm(parts, ImportOptions(mapWidth: 2, mapHeight: 2), importedCtm()).value()
     assert length(q.chars) = 2 and not q.tileSystem and q.map = [0, 1, 1, 0]
     assert q.colouring = ColouringMethod.PerProject
 
@@ -125,7 +125,7 @@ test "bitmap attributes"
     p.tiles[2].cells[0] := 1
     let parts := exported(p, ["chars", "tiles", "tile-attribs", "tile-attribs-l2"])
     let base := Project(version: 9, displayMode: DisplayMode.MulticolourBitmap)
-    let q := importCtm(parts, ImportOptions(tileWidth: 2, tileHeight: 1), base).get()
+    let q := importCtm(parts, ImportOptions(tileWidth: 2, tileHeight: 1), base).value()
     assert q.colouring = ColouringMethod.PerTile
     assert collect(iter(q.tiles[1].colours)) = [10, 5, 6]
     assert collect(iter(q.tiles[2].colours)) = [11, 7, 1]
@@ -136,12 +136,12 @@ test "char attributes: material and colour, L2 nibbles"
     parts["char-attribs"] := [$3A, $1F]
     parts["char-attribs-l2"] := [$52, $00]
     let base := Project(version: 9, displayMode: DisplayMode.HiresBitmap)
-    let q := importCtm(parts, ImportOptions(), base).get()
+    let q := importCtm(parts, ImportOptions(), base).value()
     assert q.chars[0].material = 3 and collect(iter(q.chars[0].colours)) = [10, 2, 5]
     assert q.chars[1].material = 1 and q.chars[1].colours[0] = 15
     assert q.colouring = ColouringMethod.PerChar
     { keepColouring leaves the colouring alone }
-    let kept := importCtm(parts, ImportOptions(keepColouring: true), base).get()
+    let kept := importCtm(parts, ImportOptions(keepColouring: true), base).value()
     assert kept.colouring = ColouringMethod.PerProject
 
 test "CharPad import errors"
@@ -181,8 +181,8 @@ test "SpritePad round trip"
     let p := spriteProject()
     var parts: PartFiles := [:]
     for n in ["sprites", "tiles", "tile-attribs", "tile-tags"] do
-        parts[n] := binPart(p, n).get()
-    let q := importSpd(parts, ImportOptions(tileWidth: 2, tileHeight: 2), importedSpd()).get()
+        parts[n] := binPart(p, n).value()
+    let q := importSpd(parts, ImportOptions(tileWidth: 2, tileHeight: 2), importedSpd()).value()
     assert q.sprites = p.sprites
     assert q.tiles = p.tiles
     assert q.tileSystem and q.tileWidth = 2
@@ -195,11 +195,11 @@ test "attribute styles"
     let spritePad := ImportOptions(spriteAttribs: SpriteAttribStyle.SpritePad)
     let seuck := ImportOptions(spriteAttribs: SpriteAttribStyle.Seuck)
     let blank := ImportOptions(spriteAttribs: SpriteAttribStyle.Blank)
-    assert attributesOf(importSpd(parts, spritePad, importedSpd()).get()) = [$15, $06]
-    assert attributesOf(importSpd(parts, seuck, importedSpd()).get()) = [$85, $06]
-    assert attributesOf(importSpd(parts, blank, importedSpd()).get()) = [$8C, $8C]
+    assert attributesOf(importSpd(parts, spritePad, importedSpd()).value()) = [$15, $06]
+    assert attributesOf(importSpd(parts, seuck, importedSpd()).value()) = [$85, $06]
+    assert attributesOf(importSpd(parts, blank, importedSpd()).value()) = [$8C, $8C]
     parts["sprite-attribs"] := [$A1, $42]
-    assert attributesOf(importSpd(parts, blank, importedSpd()).get()) = [$A1, $42]
+    assert attributesOf(importSpd(parts, blank, importedSpd()).value()) = [$A1, $42]
 
 test "SpritePad import errors"
     var parts: PartFiles := [:]

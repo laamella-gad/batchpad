@@ -37,7 +37,7 @@ const
     ]
 
 function isIdentifier(s: String): Boolean
-    let text := bytes(s)
+    let text := toBytes(s)
     if length(text) = 0 or (text[0] >= 48 and text[0] <= 57) then
         return false
     return all(iter(text), c => isNameByte(c))
@@ -173,7 +173,7 @@ function openSection(
     return Ok(0)
 
 function fourDigits(n: Integer): String
-    return lowerCase(hexText(n, digits: 4))
+    return toLowerCase(toHex(n, digits: 4))
 
 procedure closeSection(var w: Writer)
     add(var w.data, "")
@@ -200,8 +200,8 @@ function emitAll(var w: Writer, blocks: List[Block], o: SourceOptions): Result[I
 
 { The name that keeps a header from being read twice. }
 function guardName(header: String): String
-    let name := for c in bytes(upperCase(header)) do if isNameByte(c) then c else 95
-    return "BATCHPAD_{fromBytes(name)}"
+    let name := for c in toBytes(toUpperCase(header)) do if isNameByte(c) then c else 95
+    return "BATCHPAD_{ofBytes(name)}"
 
 { The source of `l`. With a `header` (a file name without its folder), also the header with
   the constants and declarations: the source includes it, and it has the `#pragma compile` of

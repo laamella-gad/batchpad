@@ -108,7 +108,7 @@ type
         export value: String
 
 export function parseSetting(s: String): Result[Setting, String]
-    let at := getOr(find(s, sub: "="), default: 0)
+    let at := getOr(find(s, part: "="), default: 0)
     if at < 1 then
         return Err("--set needs name=value, not {s}")
     return Ok(Setting(name: slice(s, 0, at), value: slice(s, at + 1, byteLength(s))))

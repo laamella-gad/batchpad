@@ -11,19 +11,19 @@ const
     MapAt = $900
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/seuck/{name}").get()
+    return readWhole("../../tests/files/seuck/{name}").value()
 
 function first[T](items: List[T], count: Integer): List[T]
     return for i := 0 to count - 1 do items[i]
 
 function spritesA(): SpriteProject
-    return parseSeuckA(fileBytes("sprites.A")).get()
+    return parseSeuckA(fileBytes("sprites.A")).value()
 
 function backgroundB(): Project
-    return parseSeuckB(fileBytes("background.B")).get()
+    return parseSeuckB(fileBytes("background.B")).value()
 
 function sidewaysB(): Project
-    return parseSeuckB(fileBytes("sideways.B"), sideways: true).get()
+    return parseSeuckB(fileBytes("sideways.B"), sideways: true).value()
 
 function seuckA(p: SpriteProject): Result[List[Byte], String]
     var leftOut: List[String] := []
@@ -48,7 +48,7 @@ function spritesIn(data: List[Byte]): List[Byte]
 
 { A .P00 header naming `name`. }
 function p00(name: String): List[Byte]
-    var header := concat(bytes("C64File\0"), bytes(name))
+    var header := concat(toBytes("C64File\0"), toBytes(name))
     while length(header) < P00HeaderSize do
         add(var header, 0)
     return header
@@ -72,7 +72,7 @@ test "pads to 127 sprites, refuses more"
     var p := spritesA()
     let all := p.sprites
     p.sprites := first(all, 2)
-    let s := seuckA(p).get()
+    let s := seuckA(p).value()
     assert length(s) = SeuckASize and s[0] = 66 and s[1] = 0
     assert (for i := 2 + 64 * 5 to 2 + 64 * 6 - 1 do s[i]) = (for i := 1 to 64 do Byte(0))
     p.sprites := concat(all, [Sprite()])
@@ -86,7 +86,7 @@ test "what SEUCK can't hold is left out"
     p.sprites[0].attributes := p.sprites[0].attributes or $60
     var leftOut: List[String] := []
     _ := toSeuckA(p, var leftOut)
-    assert length(leftOut) = 1 and find(leftOut[0], sub: "expansion").isSome()
+    assert length(leftOut) = 1 and find(leftOut[0], part: "expansion").isSome()
     leftOut := []
     _ := toSeuckA(spritesA(), var leftOut)
     assert length(leftOut) = 0
@@ -114,7 +114,7 @@ test "reads the file, map bottom to top"
 test "masks tile colours"
     var raw := fileBytes("background.B")
     raw[2 + 4096 + 1] := $1F
-    assert parseSeuckB(raw).get().tiles[1].colours[0] = $0F
+    assert parseSeuckB(raw).value().tiles[1].colours[0] = $0F
 
 test "writes the background file we made"
     assert seuckB(backgroundB()) = Ok(fileBytes("background.B"))
@@ -158,9 +158,9 @@ test "sideways pads fewer tiles and chars"
     var p := sidewaysB()
     p.tiles := first(p.tiles, 10)
     p.chars := first(p.chars, 20)
-    let s := seuckB(p, sideways: true).get()
+    let s := seuckB(p, sideways: true).value()
     assert length(s) = SeuckBSize
-    let q := parseSeuckB(s, sideways: true).get()
+    let q := parseSeuckB(s, sideways: true).value()
     assert length(q.tiles) = 128 and q.tiles[10].cells[0] = 0 and q.chars[20].data[0] = 0
     assert q.chars[19].data = p.chars[19].data
 
@@ -204,7 +204,7 @@ test "unwraps a .P00"
 test "a name that is not 'C64File' is not a .P00"
     { Nim's `unwrapP00` refuses it; the port's callers check `isP00` first, and
       `injectSeuck` takes it for a bare file of the wrong size. }
-    let data := concat(bytes("C64Fyle\0"), for i := 1 to 30 do Byte(0))
+    let data := concat(toBytes("C64Fyle\0"), for i := 1 to 30 do Byte(0))
     assert not isP00(data)
     assert injectSeuck(data, None, background: None).isErr()
 
@@ -213,11 +213,11 @@ test "the background and sprites inside a .I are the .B and .A"
     assert length(all) = 63228
     assert backgroundIn(all) = fileBytes("background.B")
     assert spritesIn(all) = fileBytes("sprites.A")
-    let back := parseSeuckIBackground(all).get()
+    let back := parseSeuckIBackground(all).value()
     assert back = backgroundB()
     assert seuckB(back) = Ok(fileBytes("background.B"))
     assert length(back.tiles) = 128
-    let sprites := parseSeuckISprites(all).get()
+    let sprites := parseSeuckISprites(all).value()
     assert seuckA(sprites) = Ok(fileBytes("sprites.A"))
     assert colour(sprites.sprites[0]) = 5
 
@@ -241,7 +241,7 @@ test "inject: only the sprite and background bytes change"
     game[1] := 0
     let a := fileBytes("sprites.A")
     let b := fileBytes("background.B")
-    let both := injectSeuck(game, Some(a), background: Some(b)).get()
+    let both := injectSeuck(game, Some(a), background: Some(b)).value()
     let sprites := spritesIn(both)
     for i := 2 to length(a) - 1 do
         { bits 5 to 7 of the 64th byte stay the game's }
@@ -263,7 +263,7 @@ test "inject: only the sprite and background bytes change"
             assert back[i] = ((b[i] and $0F) or $E0), "background byte {i}"
         else
             assert back[i] = b[i], "background byte {i}"
-    let onlyA := injectSeuck(game, Some(a), background: None).get()
+    let onlyA := injectSeuck(game, Some(a), background: None).value()
     assert backgroundIn(onlyA) = backgroundIn(game)
 
 test "inject into a .P00 keeps its header"
@@ -272,9 +272,9 @@ test "inject into a .P00 keeps its header"
     header[22] := 46
     header[23] := 73
     let a := fileBytes("sprites.A")
-    var spr := parseSeuckA(a).get()
+    var spr := parseSeuckA(a).value()
     spr.sprites[0].data[0] := $55
-    let res := injectSeuck(concat(header, game), Some(seuckA(spr).get()), background: None).get()
+    let res := injectSeuck(concat(header, game), Some(seuckA(spr).value()), background: None).value()
     assert first(res, P00HeaderSize) = header
     assert res[P00HeaderSize + 2 + $C000 - $900] = $55
     { holds a .A }

@@ -6,23 +6,23 @@ unit SpmTest
 uses InOut from "..", Json, Spd from "..", Spm from "..", Strings
 
 function fileBytes(name: String): List[Byte]
-    return readWhole("../../tests/files/{name}").get()
+    return readWhole("../../tests/files/{name}").value()
 
 function spd(name: String): SpriteProject
-    return parseSpd(fileBytes("spd5/{name}.spd")).get()
+    return parseSpd(fileBytes("spd5/{name}.spd")).value()
 
 function spm(name: String): SpriteProject
-    return parseSpm(fileBytes("spm/{name}.spm")).get()
+    return parseSpm(fileBytes("spm/{name}.spm")).value()
 
 function spmBytes(p: SpriteProject): List[Byte]
     var leftOut: List[String] := []
-    return toSpm(p, var leftOut).get()
+    return toSpm(p, var leftOut).value()
 
-function json(data: List[Byte]): JValue
-    return parse(fromBytes(data)).get()
+function json(data: List[Byte]): JsonValue
+    return parse(ofBytes(data)).value()
 
 function refused(text: String): Boolean
-    return parseSpm(bytes(text)).isErr()
+    return parseSpm(toBytes(text)).isErr()
 
 test "reads what the SPD V5 file holds"
     let spd5 := spd("sprites")
@@ -47,15 +47,15 @@ test "multicolour pens map to the SPD bit pairs"
     p.sprites[0].data[0] := %00_01_10_11
     let j := json(spmBytes(p))
     let row := items(items(field(items(field(j, "sprites"))[0], "pixels"))[0])
-    assert (for k := 0 to 7 do asInteger(row[k]).get()) = [0, 0, 2, 2, 1, 1, 3, 3]
+    assert (for k := 0 to 7 do asInteger(row[k]).value()) = [0, 0, 2, 2, 1, 1, 3, 3]
     assert length(spm("sprites").sprites) = 6
-    assert parseSpm(spmBytes(p)).get().sprites = p.sprites
+    assert parseSpm(spmBytes(p)).value().sprites = p.sprites
 
 test "what Spritemate can't hold is left out"
     var leftOut: List[String] := []
     _ := toSpm(spd("tiles_anims"), var leftOut)
     assert length(leftOut) = 2
-    assert find(leftOut[0], sub: "tile").isSome()
+    assert find(leftOut[0], part: "tile").isSome()
 
 test "broken files"
     assert refused("not json")

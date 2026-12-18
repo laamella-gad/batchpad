@@ -121,7 +121,7 @@ function readBmpPalette(data: List[Byte], h: BmpHeader): Palette
         let at := 14 + h.headerSize + entry * i
         if at + 3 > length(data) or at + 3 > h.offset then
             break
-        add(var palette, lowFirst(data, at, count: 3).get())
+        add(var palette, lowFirst(data, at, count: 3).value())
     return palette
 
 { The bits of `mask` in `v`, scaled to 0-255. }
@@ -227,7 +227,7 @@ function readChunks(d: List[Byte]): Result[PngFile, String]
         let start := at + 8
         if start + size + 4 > length(d) then
             return Err(PngEnds)
-        let kind := fromBytes([d[at + 4], d[at + 5], d[at + 6], d[at + 7]])
+        let kind := ofBytes([d[at + 4], d[at + 5], d[at + 6], d[at + 7]])
         at := start + size + 4
         case kind of
             "IHDR":
@@ -353,10 +353,10 @@ export function parsePng(d: List[Byte]): Result[ColourPicture, String]
     let channels := try channelsOf(png)
     let bits := channels * png.depth
     let most := (png.width * bits div 8 + 2) * png.height * 2 + 1024
-    let inflated := decompress(png.data, ZlibFormat.Zlib, maxSize: Some(most))
+    let inflated := decompress(png.data, Format.Zlib, maxSize: Some(most))
     if inflated is Err(message) then
         return Err("the PNG's image data: {message}")
-    var data := inflated.get()
+    var data := inflated.value()
     let count := png.width * png.height
     var picture := ColourPicture(
         width: png.width,

@@ -102,11 +102,11 @@ export function statsText(
     let text := if what = "chars" then charLines(p, named) else tileLines(p, named)
     var data: List[Byte] := []
     for i := 0 to length(text) - 1 do
-        append(var data, bytes(text[i]))
+        append(var data, toBytes(text[i]))
         { The table of tiles starts at line 5. }
         if what = "tiles" and i >= 5 and i - 5 < length(p.tiles) then
             if length(p.tiles[i - 5].name) > 0 then
-                append(var data, bytes("  "))
+                append(var data, toBytes("  "))
                 append(var data, p.tiles[i - 5].name)
-        append(var data, bytes(if crlf then "\r\n" else "\n"))
+        append(var data, toBytes(if crlf then "\r\n" else "\n"))
     return Ok(data)

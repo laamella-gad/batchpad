@@ -18,11 +18,11 @@ function writes(o: TiledObject, field: ObjectField): Boolean
 
 { ------------------------------------------------------------------------- JSON }
 
-procedure put(var j: List[Member], key: String, value: JValue)
+procedure put(var j: List[Member], key: String, value: JsonValue)
     add(var j, Member(key: key, value: value))
 
-function propertyJson(p: Property): JValue
-    var value: JValue := JString(p.value)
+function propertyJson(p: Property): JsonValue
+    var value: JsonValue := JsonString(p.value)
     case p.kind of
         "int", "object":
             if parseInteger(p.value) is Ok(n) then
@@ -31,58 +31,58 @@ function propertyJson(p: Property): JValue
             if parseReal(p.value) is Ok(x) then
                 value := number(x)
         "bool":
-            value := JBoolean(p.value = "true")
+            value := JsonBoolean(p.value = "true")
         else:
             pass
     var j: List[Member] := []
-    put(var j, "name", JString(p.name))
-    put(var j, "type", JString(p.kind))
+    put(var j, "name", JsonString(p.name))
+    put(var j, "type", JsonString(p.kind))
     put(var j, "value", value)
-    return JObject(j)
+    return JsonObject(j)
 
 procedure putProperties(var j: List[Member], properties: List[Property])
     if length(properties) > 0 then
-        put(var j, "properties", JArray(for p in properties do propertyJson(p)))
+        put(var j, "properties", JsonArray(for p in properties do propertyJson(p)))
 
-function tilesetJson(t: Tileset): JValue
+function tilesetJson(t: Tileset): JsonValue
     var j: List[Member] := []
     put(var j, "firstgid", number(t.firstGid))
     if t.source <> "" then
-        put(var j, "source", JString(t.source))
-        return JObject(j)
-    put(var j, "name", JString(t.name))
+        put(var j, "source", JsonString(t.source))
+        return JsonObject(j)
+    put(var j, "name", JsonString(t.name))
     put(var j, "tilewidth", number(t.tileWidth))
     put(var j, "tileheight", number(t.tileHeight))
     put(var j, "tilecount", number(t.tileCount))
     put(var j, "columns", number(t.columns))
     put(var j, "spacing", number(t.spacing))
     put(var j, "margin", number(t.margin))
-    put(var j, "image", JString(t.image))
+    put(var j, "image", JsonString(t.image))
     put(var j, "imagewidth", number(t.imageWidth))
     put(var j, "imageheight", number(t.imageHeight))
     if length(t.tiles) > 0 then
-        var tiles: List[JValue] := []
+        var tiles: List[JsonValue] := []
         for k in t.tiles do
             var tile: List[Member] := []
             put(var tile, "id", number(k.id))
             if k.class <> "" then
-                put(var tile, "class", JString(k.class))
+                put(var tile, "class", JsonString(k.class))
             putProperties(var tile, k.properties)
-            add(var tiles, JObject(tile))
-        put(var j, "tiles", JArray(tiles))
-    return JObject(j)
+            add(var tiles, JsonObject(tile))
+        put(var j, "tiles", JsonArray(tiles))
+    return JsonObject(j)
 
-function objectJson(o: TiledObject): JValue
+function objectJson(o: TiledObject): JsonValue
     var j: List[Member] := []
     put(var j, "id", number(o.id))
     put(var j, "x", number(o.x))
     put(var j, "y", number(o.y))
-    put(var j, "visible", JBoolean(true))
+    put(var j, "visible", JsonBoolean(true))
     put(var j, "rotation", number(0))
     if writes(o, ObjectField.Name) then
-        put(var j, "name", JString(o.name))
+        put(var j, "name", JsonString(o.name))
     if writes(o, ObjectField.Class) then
-        put(var j, "class", JString(o.class))
+        put(var j, "class", JsonString(o.class))
     if writes(o, ObjectField.Width) then
         put(var j, "width", number(o.width))
     if writes(o, ObjectField.Height) then
@@ -90,61 +90,61 @@ function objectJson(o: TiledObject): JValue
     if o.gid <> 0 and writes(o, ObjectField.Gid) then
         put(var j, "gid", number(o.gid))
     if o.template <> "" then
-        put(var j, "template", JString(o.template))
+        put(var j, "template", JsonString(o.template))
     putProperties(var j, ownProperties(o))
-    return JObject(j)
+    return JsonObject(j)
 
-function layerJson(l: Layer, id: Integer): JValue
+function layerJson(l: Layer, id: Integer): JsonValue
     let name := case l of
         TileLayer(t): t.name
         ObjectLayer(o): o.name
     var j: List[Member] := []
     put(var j, "id", number(id))
-    put(var j, "name", JString(name))
-    put(var j, "visible", JBoolean(true))
+    put(var j, "name", JsonString(name))
+    put(var j, "visible", JsonBoolean(true))
     put(var j, "opacity", number(1))
     put(var j, "x", number(0))
     put(var j, "y", number(0))
     case l of
         TileLayer(t):
-            put(var j, "type", JString("tilelayer"))
+            put(var j, "type", JsonString("tilelayer"))
             put(var j, "width", number(t.width))
             put(var j, "height", number(t.height))
-            put(var j, "data", JArray(for gid in t.gids do number(gid)))
+            put(var j, "data", JsonArray(for gid in t.gids do number(gid)))
             putProperties(var j, t.properties)
         ObjectLayer(o):
-            put(var j, "type", JString("objectgroup"))
-            put(var j, "draworder", JString("topdown"))
-            put(var j, "objects", JArray(for e in o.objects do objectJson(e)))
+            put(var j, "type", JsonString("objectgroup"))
+            put(var j, "draworder", JsonString("topdown"))
+            put(var j, "objects", JsonArray(for e in o.objects do objectJson(e)))
             putProperties(var j, o.properties)
-    return JObject(j)
+    return JsonObject(j)
 
 { `m` as a Tiled JSON map. }
 export function toTiledJson(m: TiledMap): List[Byte]
     let count := length(m.layers)
     var j: List[Member] := []
-    put(var j, "type", JString("map"))
-    put(var j, "version", JString(WriterVersion))
-    put(var j, "orientation", JString("orthogonal"))
-    put(var j, "renderorder", JString("right-down"))
-    put(var j, "infinite", JBoolean(false))
+    put(var j, "type", JsonString("map"))
+    put(var j, "version", JsonString(WriterVersion))
+    put(var j, "orientation", JsonString("orthogonal"))
+    put(var j, "renderorder", JsonString("right-down"))
+    put(var j, "infinite", JsonBoolean(false))
     put(var j, "width", number(m.width))
     put(var j, "height", number(m.height))
     put(var j, "tilewidth", number(m.tileWidth))
     put(var j, "tileheight", number(m.tileHeight))
     put(var j, "nextlayerid", number(count + 1))
     put(var j, "nextobjectid", number(1))
-    put(var j, "tilesets", JArray(for t in m.tilesets do tilesetJson(t)))
-    put(var j, "layers", JArray(for i := 0 to count - 1 do layerJson(m.layers[i], i + 1)))
+    put(var j, "tilesets", JsonArray(for t in m.tilesets do tilesetJson(t)))
+    put(var j, "layers", JsonArray(for i := 0 to count - 1 do layerJson(m.layers[i], i + 1)))
     putProperties(var j, m.properties)
-    return bytes("{prettyJson(JObject(j))}\n")
+    return toBytes("{prettyJson(JsonObject(j))}\n")
 
 { -------------------------------------------------------------------------- TMX }
 
-procedure writeNumber(var w: XmlWriter, name: String, n: Integer)
+procedure writeNumber(var w: Writer, name: String, n: Integer)
     writeAttribute(var w, name, value: "{n}")
 
-procedure writeProperties(var w: XmlWriter, properties: List[Property])
+procedure writeProperties(var w: Writer, properties: List[Property])
     if length(properties) = 0 then
         return
     writeStart(var w, "properties")
@@ -156,7 +156,7 @@ procedure writeProperties(var w: XmlWriter, properties: List[Property])
         writeEnd(var w)
     writeEnd(var w)
 
-procedure writeTileset(var w: XmlWriter, t: Tileset)
+procedure writeTileset(var w: Writer, t: Tileset)
     writeStart(var w, "tileset")
     writeNumber(var w, "firstgid", t.firstGid)
     if t.source <> "" then
@@ -184,7 +184,7 @@ procedure writeTileset(var w: XmlWriter, t: Tileset)
             writeEnd(var w)
     writeEnd(var w)
 
-procedure writeTileLayer(var w: XmlWriter, l: TileLayer, id: Integer)
+procedure writeTileLayer(var w: Writer, l: TileLayer, id: Integer)
     writeStart(var w, "layer")
     writeNumber(var w, "id", id)
     writeAttribute(var w, "name", value: l.name)
@@ -201,7 +201,7 @@ procedure writeTileLayer(var w: XmlWriter, l: TileLayer, id: Integer)
     writeEnd(var w)
     writeEnd(var w)
 
-procedure writeObject(var w: XmlWriter, o: TiledObject)
+procedure writeObject(var w: Writer, o: TiledObject)
     writeStart(var w, "object")
     writeNumber(var w, "id", o.id)
     if o.template <> "" then
@@ -223,7 +223,7 @@ procedure writeObject(var w: XmlWriter, o: TiledObject)
 
 { `m` as a TMX map. }
 export function toTmx(m: TiledMap): List[Byte]
-    var w := xmlWriter()
+    var w := writer()
     writeStart(var w, "map")
     writeAttribute(var w, "version", value: WriterVersion)
     writeAttribute(var w, "orientation", value: "orthogonal")
@@ -252,4 +252,4 @@ export function toTmx(m: TiledMap): List[Byte]
                 writeEnd(var w)
     writeEnd(var w)
     { What was just written always reads back; that way it can be indented. }
-    return bytes("{toString(Xml.parse(written(w)).get(), indent: " ")}\n")
+    return toBytes("{toString(Xml.parse(text(w)).value(), indent: " ")}\n")

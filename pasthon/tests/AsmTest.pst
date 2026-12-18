@@ -43,8 +43,8 @@ function charProject(
             c.data[j] := Byte(16 * i + j)
         add(var p.chars, c)
     p.tiles := [
-        Tile(cells: [0, 1], tag: 7, name: bytes("floor")),
-        Tile(cells: [2, $123], tag: 8, name: bytes("say \"hi\"")),
+        Tile(cells: [0, 1], tag: 7, name: toBytes("floor")),
+        Tile(cells: [2, $123], tag: 8, name: toBytes("say \"hi\"")),
         Tile(cells: [$345, 2], tag: 9),
     ]
     let colours := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
@@ -78,11 +78,11 @@ function source(
 ): Result[String, String]
     _ := try checkSegment(dialect, segment)
     let l := try listing(p, o)
-    return Ok(fromBytes(try toAsm(l, dialect, segment, o)))
+    return Ok(ofBytes(try toAsm(l, dialect, segment, o)))
 
 function source(p: SpriteProject, o: SourceOptions, dialect: Dialect := Dialect.Tass64): Result[String, String]
     let l := try listing(p, o)
-    return Ok(fromBytes(try toAsm(l, dialect, "", o)))
+    return Ok(ofBytes(try toAsm(l, dialect, "", o)))
 
 function text(
     p: Project,
@@ -90,23 +90,23 @@ function text(
     dialect: Dialect := Dialect.Tass64,
     segment: String := "",
 ): String
-    return source(p, o, dialect, segment).get()
+    return source(p, o, dialect, segment).value()
 
 function text(p: SpriteProject, o: SourceOptions := SourceOptions()): String
-    return source(p, o).get()
+    return source(p, o).value()
 
 { `line` is one of the lines of `text`. }
 function has(text, line: String): Boolean
-    return line in lines(text)
+    return line in toLines(text)
 
 function contains(text, piece: String): Boolean
-    return find(text, sub: piece).isSome()
+    return find(text, part: piece).isSome()
 
 function count(text, piece: String): Integer
     var n := 0
     var start := 0
     while true do
-        if find(text, sub: piece, start: start) is Some(i) then
+        if find(text, part: piece, start: start) is Some(i) then
             inc(var n)
             start := i + byteLength(piece)
         else
@@ -115,7 +115,7 @@ function count(text, piece: String): Integer
 
 { `name` is a label or a constant in `text`. }
 function defines(text, name: String): Boolean
-    for l in lines(text) do
+    for l in toLines(text) do
         let s := trim(l)
         if s = name or s = "{name}:" or startsWith(s, prefix: "{name} = ") then
             return true
@@ -125,7 +125,7 @@ function defines(text, name: String): Boolean
 
 { Every address a `* =` or `.org` line uses is defined. }
 function everyOrgDefined(text: String): Boolean
-    for l in lines(text) do
+    for l in toLines(text) do
         for start in ["* = ", ".org "] do
             if startsWith(l, prefix: start) then
                 if not defines(text, slice(l, byteLength(start), byteLength(l))) then
@@ -287,10 +287,10 @@ test "colour map"
 
 test "tile events"
     var p := charProject()
-    add(var p.tiles, Tile(cells: [0, 0], name: bytes("floor")))
-    add(var p.tiles, Tile(cells: [0, 0], name: bytes("Lava")))
-    add(var p.tiles, Tile(cells: [0, 0], name: bytes("chtl")))
-    p.tiles[1].name := bytes("null")  { the same label as a tile without a name }
+    add(var p.tiles, Tile(cells: [0, 0], name: toBytes("floor")))
+    add(var p.tiles, Tile(cells: [0, 0], name: toBytes("Lava")))
+    add(var p.tiles, Tile(cells: [0, 0], name: toBytes("chtl")))
+    p.tiles[1].name := toBytes("null")  { the same label as a tile without a name }
     let s := text(p, SourceOptions(parts: ["tile-events"], org: [at("tile-events", $2000)]))
     assert has(s, "; 6 pointers (one per tile), 16 bits per pointer, total size is 12 ($c) bytes.")
     assert has(s, "addr_chartileset_eventjumptable = $2000")
@@ -318,22 +318,22 @@ test "tile names that can't be event labels"
     let altEvents := SourceOptions(parts: ["tile-events"], altEventLabels: true)
     for name in ["say \"hi\"", "a-b", "ünï"] do
         var p := charProject()
-        p.tiles[0].name := bytes(name)
+        p.tiles[0].name := toBytes(name)
         assert source(p, events).isErr(), name
     for name in ["x", "LDA", "rts", "_up", "3d", "lax"] do
         var p := charProject()
-        p.tiles := [Tile(cells: [0, 0], name: bytes(name))]
+        p.tiles := [Tile(cells: [0, 0], name: toBytes(name))]
         assert defines(text(p, events), "chtl_{name}_event"), name
         assert source(p, altEvents).isErr(), name
     var p := charProject()
-    p.tiles := [Tile(cells: [0, 0], name: bytes("x"))]
+    p.tiles := [Tile(cells: [0, 0], name: toBytes("x"))]
     let prefixed := SourceOptions(parts: ["tile-events"], altEventLabels: true, prefix: "lv_")
     assert defines(text(p, prefixed), "lv_x")
     { Names that only differ in case are the same label in 64tass; names can't take the
       labels of other parts. }
-    p.tiles := [Tile(cells: [0, 0], name: bytes("door")), Tile(cells: [0, 0], name: bytes("Door"))]
+    p.tiles := [Tile(cells: [0, 0], name: toBytes("door")), Tile(cells: [0, 0], name: toBytes("Door"))]
     assert source(p, events).isErr()
-    p.tiles := [Tile(cells: [0, 0], name: bytes("map_data"))]
+    p.tiles := [Tile(cells: [0, 0], name: toBytes("map_data"))]
     assert source(p, SourceOptions(parts: ["map", "tile-events"], altEventLabels: true)).isErr()
     p.tileSystem := false
     assert source(p, events).isErr()
@@ -440,26 +440,26 @@ test "sprites without tiles or animations"
 function onPath(name: String): Option[Path]
     for folder in split(env("PATH").getOr(""), separator: ":") do
         if folder <> "" then
-            let file := resolved(path(folder), rest: name)
+            let file := resolve(path(folder), rest: name)
             if isFile(file) then
                 return Some(file)
     return None
 
 procedure writeFile(dir: Path, name: String, content: String)
-    var f := create(resolved(dir, rest: name)).get()
-    assert write(f, bytes(content)).isOk()
+    var f := create(resolve(dir, rest: name)).value()
+    assert write(f, toBytes(content)).isOk()
     _ := close(f)
 
 function readFile(file: Path): List[Byte]
-    return readAllBytes(open(file).get()).get()
+    return readAllBytes(open(file).value()).value()
 
 { Runs `program` with `args` in `dir`: whether it worked. What it wrote is shown if not. }
 function runs(tool: Path, args: List[String], dir: Path): Boolean
-    let log := resolved(dir, rest: "log.txt")
-    let status := run(tool, args, output: Some(log), dir: Some(dir), timeout: Some(120000)).get()
+    let log := resolve(dir, rest: "log.txt")
+    let status := run(tool, args, output: Some(log), directory: Some(dir), timeout: Some(120000)).value()
     if status <> 0 then
         writeln("{tool} {join(args, separator: " ")}: exit status {status}")
-        writeln(fromBytes(readFile(log)))
+        writeln(ofBytes(readFile(log)))
     return status = 0
 
 function assemblerOptions(): SourceOptions
@@ -482,10 +482,10 @@ procedure writeSources(dir: Path, dialect: Dialect, main: String)
     var level := charProject()
     level.flexiGrid := FlexiGrid(width: 1, height: 2)
     writeFile(dir, "level.s", content: text(level, assemblerOptions(), dialect))
-    let sprites := source(spriteProject(), SourceOptions(prefix: "sp_"), dialect).get()
+    let sprites := source(spriteProject(), SourceOptions(prefix: "sp_"), dialect).value()
     writeFile(dir, "sprites.s", content: sprites)
     var events := charProject()
-    events.tiles[1].name := bytes("say_hi")
+    events.tiles[1].name := toBytes("say_hi")
     let jump := text(events, SourceOptions(prefix: "ev_", parts: ["tile-events"]), dialect)
     let altOptions := SourceOptions(prefix: "alt_", parts: ["tile-events"], altEventLabels: true)
     let alt := text(events, altOptions, dialect)
@@ -494,7 +494,7 @@ procedure writeSources(dir: Path, dialect: Dialect, main: String)
 
 { The bytes `dialect`'s assembler makes, or None when it isn't here. }
 function assembled(dialect: Dialect): Option[List[Byte]]
-    let dir := tempDir().get()
+    let dir := tempDirectory().value()
     var made := false
     case dialect of
         Dialect.Tass64:
@@ -533,7 +533,7 @@ function assembled(dialect: Dialect): Option[List[Byte]]
                 made := true
     var out: Option[List[Byte]] := None
     if made then
-        out := Some(readFile(resolved(dir, rest: "out.bin")))
+        out := Some(readFile(resolve(dir, rest: "out.bin")))
     assert removeTree(dir).isOk()
     return out
 
@@ -560,7 +560,7 @@ test "64tass with --org"
         o.org := [at("chars", $2000), at("tiles", $3000), at("submaps", $4000)]
         var level := charProject()
         level.flexiGrid := FlexiGrid(width: 1, height: 2)
-        let dir := tempDir().get()
+        let dir := tempDirectory().value()
         writeFile(dir, "main.s", content: "* = $1000\n{text(level, o)}")
         assert runs(tass, ["-q", "-o", "out.prg", "main.s"], dir)
         assert removeTree(dir).isOk()

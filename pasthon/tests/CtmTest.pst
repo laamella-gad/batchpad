@@ -34,10 +34,10 @@ const
     TileNames = ["empty", "solid", "box", "bands"]
 
 function fileBytes(name: String): List[Byte]
-    return readAllBytes(open(path("../../tests/files/{name}.ctm")).get()).get()
+    return readAllBytes(open(path("../../tests/files/{name}.ctm")).value()).value()
 
 function project(name: String): Project
-    return parseCtm(fileBytes(name)).get()
+    return parseCtm(fileBytes(name)).value()
 
 { What writing `p` as `version` leaves out. }
 function leftOutOf(p: Project, version: Integer): List[String]
@@ -53,7 +53,7 @@ function refusal(p: Project, version: Integer): String
 
 function written(p: Project, version: Integer): List[Byte]
     var leftOut: List[String] := []
-    return toCtm(p, version, var leftOut).get()
+    return toCtm(p, version, var leftOut).value()
 
 { 3 x 2 cells of 2 x 2 tiles; two chars, two tiles of different colours. }
 function small(): Project
@@ -85,7 +85,7 @@ procedure checkTiles(p: Project)
     assert length(p.tiles) = 4
     assert p.tiles[3].cells = [5, 2, 2, 5]
     for i := 0 to 3 do
-        assert fromBytes(p.tiles[i].name) = TileNames[i]
+        assert ofBytes(p.tiles[i].name) = TileNames[i]
         assert Integer(p.tiles[i].tag) = i
     assert p.mapWidth = 6 and p.mapHeight = 3
     assert (for c in p.map do Integer(c)) = TileMap
@@ -135,14 +135,14 @@ function refused(p: Project, version: Integer): Boolean
 
 { `p` written as `version` and read again. }
 function again(p: Project, version: Integer): Project
-    return parseCtm(written(p, version)).get()
+    return parseCtm(written(p, version)).value()
 
 function first(data: List[Byte], count: Integer): List[Byte]
     return collect(take(iter(data), count))
 
 { The names of the .ctm files in tests/files/`folder`. }
 unsafe function ctmNames(folder: String): List[String]
-    let names := listDir(path("../../tests/files/{folder}")).get()
+    let names := listDirectory(path("../../tests/files/{folder}")).value()
     return for n in names do if endsWith(n, suffix: ".ctm") then n
 
 { The V7 file `name` as the project a version without tile tags and names, and without
@@ -158,11 +158,11 @@ function fromV7(name: String, version: Integer): Project
 
 { A new folder for files a test writes. }
 unsafe function tempFolder(): Path
-    return tempDir().get()
+    return tempDirectory().value()
 
 unsafe procedure removeFolder(dir: Path, file: String)
     _ := removeFile(path(file))
-    _ := removeDir(dir)
+    _ := removeDirectory(dir)
 
 { 3 chars and 2 tiles of 2 x 2 in a 2 x 1 map, for `withoutTiles`. }
 function tiled(colouring: ColouringMethod): Project
@@ -182,9 +182,9 @@ function tiled(colouring: ColouringMethod): Project
         var c := CharDef(material: Byte(i))
         c.colours[0] := Byte(i + 1)
         add(var p.chars, c)
-    var a := Tile(cells: [0, 1, 2, 0], tag: 3, name: bytes("a"))
+    var a := Tile(cells: [0, 1, 2, 0], tag: 3, name: toBytes("a"))
     a.colours[0] := 9
-    var b := Tile(cells: [1, 1, 0, 2], name: bytes("b"))
+    var b := Tile(cells: [1, 1, 0, 2], name: toBytes("b"))
     b.colours[0] := 10
     p.tiles := [a, b]
     return p
@@ -192,7 +192,7 @@ function tiled(colouring: ColouringMethod): Project
 test "writing a file that was read gives the same bytes"
     for name in WholeFiles do
         let data := fileBytes(name)
-        let p := parseCtm(data).get()
+        let p := parseCtm(data).value()
         assert written(p, p.version) = data, name
     { Every V7 and V9 file is one of them. }
     for folder in ["ctm7", "ctm9"] do
@@ -262,7 +262,7 @@ test "colours per tile cell become colours per char, with copies"
     ]
     let chars: List[Byte] := [1, 2, 3, 4, 5, 6, 7, 8, 0]
     let file := concat(concat(start, chars), [0, 0, 0, 0, $13, $25, 0])
-    let p := parseCtm(file).get()
+    let p := parseCtm(file).value()
     assert p.colouring = ColouringMethod.PerChar
     assert p.tiles[0].cells = [0, 1]
     assert (for c in p.chars do c.colours[0]) = [3, 5]
@@ -303,7 +303,7 @@ test "modes and projects a version can't hold are refused"
     p.displayMode := DisplayMode.HiresBitmap
     assert refusal(p, 7) = "V7 has no bitmap modes"
     assert refusal(small(), 1) = "V1 has 4 x 4 tiles; the project's are 2 x 2"
-    assert refusal(withoutTiles(small()).get(), 4) = "V4 always has tiles, and this project is a char map"
+    assert refusal(withoutTiles(small()).value(), 4) = "V4 always has tiles, and this project is a char map"
     p := small()
     p.map[4] := 300
     assert refusal(p, 4) = "V4 holds tiles 0 to 255; map cell 4 uses tile 300"
@@ -314,7 +314,7 @@ test "what doesn't fit is left out, with a line for each"
     p.flexiGrid := FlexiGrid(width: 1, height: 1, settings: $80)
     p.chipColours[3] := 1
     p.tiles[0].tag := 7
-    p.tiles[0].name := bytes(repeated("x", 40))
+    p.tiles[0].name := toBytes(repeated("x", 40))
     p.tiles[1].name := [65, 0, 66]
     p.chars[0].material := 16
     assert leftOutOf(p, 9) = ["the end of 2 tile names (past 32 chars or a 0 byte)"]
@@ -327,7 +327,7 @@ test "what doesn't fit is left out, with a line for each"
         "1 tile tag (V5 has none)",
         "2 tile names (V5 has none)",
     ]
-    let back := parseCtm(written(p, 9)).get()
+    let back := parseCtm(written(p, 9)).value()
     assert length(back.tiles[0].name) = 32
     assert back.tiles[1].name = [65]
 
@@ -345,13 +345,13 @@ test "chars, tile cells and map cells past the limits are cut"
         "tile cells past 255 x 255 (the tiles are 256 x 1)",
         "map cells past 65535 x 65535 (the map is 65537 x 2)",
     ]
-    let back := parseCtm(written(p, 9)).get()
+    let back := parseCtm(written(p, 9)).value()
     assert length(back.chars) = 65536
     assert back.tileWidth = 255 and back.tiles[0].cells[254] = 254
     assert back.mapWidth = 65535 and back.map[65534] = 0 and back.map[65535] = 1
 
 test "Petmate's and Tilemedo's extras are left out"
-    var p := withoutTiles(small()).get()
+    var p := withoutTiles(small()).value()
     p.cellColours := for c in p.map do p.chars[Integer(c)].colours[0]
     p.screen.romChars := "upper"
     p.triggers := for _ in p.map do 1
@@ -376,7 +376,7 @@ test "V1: bigger tiles are cut, copies go back to their shapes"
         Tile(cells: for i := 0 to 19 do UInt16(i)),
     ]
     assert leftOutOf(p, 1) = ["tile cells past 4 x 4 (V1 has 4 x 4 tiles; the tiles are 5 x 4)"]
-    let back := parseCtm(written(p, 1)).get()
+    let back := parseCtm(written(p, 1)).value()
     { Cell 4 is the first of the second row: char 285, of the shape of char 35. }
     let c := back.chars[Integer(back.tiles[0].cells[4])]
     assert c.data[0] = 35 and c.colours[0] = 1
@@ -386,7 +386,7 @@ test "V1: bigger tiles are cut, copies go back to their shapes"
     assert endsWith(refusal(p, 1), suffix: "tile cells use more than 256 shapes")
 
 test "without tiles: a char of two colours gets a copy"
-    let p := withoutTiles(small()).get()
+    let p := withoutTiles(small()).value()
     assert not p.tileSystem and length(p.tiles) = 0
     assert p.colouring = ColouringMethod.PerChar
     assert p.mapWidth = 6 and p.mapHeight = 4
@@ -397,9 +397,9 @@ test "without tiles: a char of two colours gets a copy"
 test "without tiles: the flexi-grid goes to chars, bad numbers are errors"
     var p := small()
     p.flexiGrid := FlexiGrid(width: 3, height: 1, settings: $80)
-    assert withoutTiles(p).get().flexiGrid = FlexiGrid(width: 6, height: 2, settings: $80)
+    assert withoutTiles(p).value().flexiGrid = FlexiGrid(width: 6, height: 2, settings: $80)
     p.flexiGrid.settings := $A0
-    assert withoutTiles(p).get().flexiGrid.width = 3
+    assert withoutTiles(p).value().flexiGrid.width = 3
     p.map[4] := 2
     assert withoutTiles(p) = Err("map cell 1,1 uses tile 2 but there are 2")
     p := small()
@@ -412,7 +412,7 @@ test "settings"
         "bg2=4",
         "flexi-grid=3,256",
         "colouring=char",
-    ]).get()
+    ]).value()
     assert p.displayMode = DisplayMode.EcmText and p.chipColours[2] = 4
     assert p.flexiGrid = FlexiGrid(width: 3, height: 256, settings: $80)
     assert p.colouring = ColouringMethod.PerChar
@@ -463,7 +463,7 @@ test "V9 multicolour text, per char, values above 255"
     assert length(p.tiles) = 261
     assert p.tiles[100].cells = [0, 1, 2]
     assert p.tiles[260].tag = 4
-    assert fromBytes(p.tiles[260].name) = "t260"
+    assert ofBytes(p.tiles[260].name) = "t260"
     assert p.mapWidth = 21 and p.mapHeight = 13
     assert p.map[38] = 5
     assert p.map[37] = 259
@@ -491,9 +491,9 @@ test "V9 read errors"
 test "writing a CTM file with writeOutputs reads back the same"
     let p := project("ctm9/mctext_pertile")
     let dir := tempFolder()
-    let name := "{resolved(dir, rest: "batchpad_tctm.ctm")}"
+    let name := "{resolve(dir, rest: "batchpad_tctm.ctm")}"
     assert writeOutputs([Output(path: name, data: written(p, 9))], always: true).isOk()
-    assert parseCtm(readWhole(name).get()) = Ok(p)
+    assert parseCtm(readWhole(name).value()) = Ok(p)
     removeFolder(dir, name)
 
 test "V9 writer errors"
@@ -515,12 +515,12 @@ test "V9 writer errors"
 test "V9 writer leaves out what doesn't fit"
     let p := project("ctm9/mctext_pertile")
     var q := p
-    q.tiles[0].name := bytes(repeated("x", 33))
+    q.tiles[0].name := toBytes(repeated("x", 33))
     q.tiles[1].name := [97, 98, 0, 99, 100]
     q.keyMap := 16
     let r := again(q, 9)
-    assert fromBytes(r.tiles[0].name) = repeated("x", 32)
-    assert fromBytes(r.tiles[1].name) = "ab"
+    assert ofBytes(r.tiles[0].name) = repeated("x", 32)
+    assert ofBytes(r.tiles[1].name) = "ab"
     assert r.keyMap = 0
     q := p
     q.tileSystem := false
@@ -544,7 +544,7 @@ test "V9 writer says what it leaves out"
     let p := project("ctm9/mctext_pertile")
     assert leftOutOf(p, 9) = []
     var q := p
-    q.tiles[0].name := bytes(repeated("x", 33))
+    q.tiles[0].name := toBytes(repeated("x", 33))
     q.keyMap := 16
     assert leftOutOf(q, 9) = [
         "the end of 1 tile name (past 32 chars or a 0 byte)",
@@ -795,7 +795,7 @@ test "V2: tile colours are cut to the low nibble, method 2 is an error"
     var data := fileBytes("ctm2/mctext_pertile")
     let p := project("ctm2/mctext_pertile")
     data[length(data) - p.mapWidth * p.mapHeight - length(p.tiles)] := $1B
-    assert parseCtm(data).get().tiles[0].colours[0] = $0B
+    assert parseCtm(data).value().tiles[0].colours[0] = $0B
     data[8] := 2
     assert parseCtm(first(data, length(data) - 1)).isErr()
     data[8] := 3
@@ -1011,7 +1011,7 @@ test "V7 read errors"
     assert parseCtm(v7(0, 3, 0, [])).isErr()
     assert parseCtm(v7(0, 0, 0, [$DA])).isErr()
     let file := v7(0, 0, 0, oneOfEach($5A))
-    let p := parseCtm(file).get()
+    let p := parseCtm(file).value()
     assert p.chars[0].material = 5 and p.chars[0].colours[0] = 10
     assert parseCtm(concat(file, [0])).isErr()
 
@@ -1061,7 +1061,7 @@ test "V7 writer errors"
 { --------------------------------------------------------------------- expanding tiles }
 
 test "without tiles: chars of one colour stay, the map is by chars"
-    let p := withoutTiles(tiled(ColouringMethod.PerProject)).get()
+    let p := withoutTiles(tiled(ColouringMethod.PerProject)).value()
     assert not p.tileSystem
     assert length(p.tiles) = 0 and p.tileWidth = 0
     assert length(p.chars) = 3 and p.colouring = ColouringMethod.PerProject
@@ -1069,7 +1069,7 @@ test "without tiles: chars of one colour stay, the map is by chars"
     assert p.map = [0, 1, 1, 1, 2, 0, 0, 2]
 
 test "without tiles: per tile colours move to chars, with copies"
-    let p := withoutTiles(tiled(ColouringMethod.PerTile)).get()
+    let p := withoutTiles(tiled(ColouringMethod.PerTile)).value()
     assert p.colouring = ColouringMethod.PerChar
     { Tile 0 (9) takes chars 0-2; tile 1 (10) gets copies: 3 of 1, 4 of 0, 5 of 2. }
     assert length(p.chars) = 6
@@ -1081,10 +1081,10 @@ test "without tiles: per tile colours move to chars, with copies"
 test "without tiles: a flexi-grid in tiles is in map cells now"
     var p := tiled(ColouringMethod.PerProject)
     p.flexiGrid := FlexiGrid(width: 3, height: 1, settings: $80)
-    let q := withoutTiles(p).get()
+    let q := withoutTiles(p).value()
     assert q.flexiGrid.width = 6 and q.flexiGrid.height = 2
     p.flexiGrid := FlexiGrid(width: 3, height: 1, settings: $A0)
-    let r := withoutTiles(p).get()
+    let r := withoutTiles(p).value()
     assert r.flexiGrid.width = 3 and r.flexiGrid.height = 1
 
 test "without tiles: no tiles, nothing changes; bad numbers are errors"
@@ -1095,5 +1095,5 @@ test "without tiles: no tiles, nothing changes; bad numbers are errors"
     p.tiles[0].cells[0] := 3
     assert withoutTiles(p).isErr()
     let q := Project(version: 9, chars: [CharDef()], map: [0], mapWidth: 1, mapHeight: 1)
-    let r := withoutTiles(q).get()
+    let r := withoutTiles(q).value()
     assert r.map = [0] and r.mapWidth = 1
