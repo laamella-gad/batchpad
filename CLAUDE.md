@@ -24,13 +24,13 @@ Issues live in `ISSUES.md` (format described at its top). When finishing work on
 
 ## Toolchain
 
-- Turbo Pasthon, a commit newer than its latest release: `PASTHON_REF` in `.github/workflows/release.yml` names the one the releases are built with. Problems with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
+- Turbo Pasthon, a commit newer than its latest release: `PASTHON_REF` in `.github/workflows/release.yml` names the one the releases are built with. Build and test with a pst of that commit (a checkout of turbo_pasthon at `PASTHON_REF`, `scripts/bootstrap.sh`), not `~/dev/turbo_pasthon/build/pst`: Pasthon master renamed much of std and lib for v0.13 (its #236, #228, #234), which the port doesn't follow yet. Move to v0.13 once it is tagged, with its `tools/Rename.pst` and `docs/renames-v0.13.md`. Problems with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
 - Project is opened in IntelliJ IDEA (`.idea/`).
 
 ## Commands
 
 ```sh
-PST=~/dev/turbo_pasthon/build/pst
+PST=path/to/turbo_pasthon-at-PASTHON_REF/build/pst   # see Toolchain
 $PST release pasthon/Batchpad.pst -o bin/batchpad-pst   # pst build makes a debug build
 $PST release pasthon/Batchpad.pst --target windows -o bin/batchpad.exe
 $PST test pasthon/tests                     # unit tests; CliTest forks, so Linux only
