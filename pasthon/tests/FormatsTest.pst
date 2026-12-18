@@ -4,9 +4,8 @@ unit FormatsTest
   the files in tests/files. `pst test pasthon/tests` runs them in this folder. }
 
 uses (
-    Ctm from "..", Ctt from "..", FromPicture from "..", Image from "..", InOut from "..",
-    Palettes from "..", Petmate from "..", Preview from "..", Seuck from "..", Spd from "..",
-    Spm from "..", Strings, Tmd from ".."
+    Ctm from "..", Ctt from "..", FromPicture from "..", Image from "..", InOut from "..", Palettes from "..",
+    Petmate from "..", Preview from "..", Seuck from "..", Spd from "..", Spm from "..", Strings, Tmd from ".."
 )
 
 function fileBytes(name: String): List[Byte]

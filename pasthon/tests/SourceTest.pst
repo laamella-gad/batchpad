@@ -4,8 +4,8 @@ unit SourceTest
   projects. `pst test pasthon/tests` runs them in this folder. }
 
 uses (
-    AsmOut from "..", Binio from "..", COut from "..", Ctm from "..", InOut from "..",
-    Listing from "..", RawBin from "..", Spd from "..", Strings
+    AsmOut from "..", Binio from "..", COut from "..", Ctm from "..", InOut from "..", Listing from "..",
+    RawBin from "..", Spd from "..", Strings
 )
 
 function charPad(): Project
