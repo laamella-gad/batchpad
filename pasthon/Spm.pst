@@ -33,9 +33,9 @@ function colourOf(j: JsonValue, what: String): Result[Byte, String]
 
 { The shared colour `key`, which old files call `oldKey`. }
 function sharedColour(colors: JsonValue, key, oldKey: String): Result[Byte, String]
-    var j := colors.field(key).getOr(JsonNull)
+    var j := colors.field(key)
     if j.isNull() then
-        j := colors.field(oldKey).getOr(JsonNull)
+        j := colors.field(oldKey)
     if j.isNull() then
         return Err("no colour {key} in colors")
     return colourOf(j, "colour {key}")
@@ -56,7 +56,7 @@ function parseSprite(j: JsonValue, i: Integer): Result[Sprite, String]
     let what := "sprite {i}"
     if not (j is JsonObject(_)) then
         return Err("{what} is not an object")
-    var s := Sprite(attributes: try colourOf(j.field("color").getOr(JsonNull), "{what} colour"))
+    var s := Sprite(attributes: try colourOf(j.field("color"), "{what} colour"))
     let wide := flagBit(j, "double_x", bit: $20)
     let high := flagBit(j, "double_y", bit: $40)
     let modes := flagBit(j, "multicolor", bit: $80) or flagBit(j, "overlay", bit: $10)
@@ -89,8 +89,8 @@ export function parseSpm(data: List[Byte]): Result[SpriteProject, String]
     if parsed is Err(message) then
         return Err("not a Spritemate project: {message}")
     let j := parsed.value()
-    let colors := j.field("colors").getOr(JsonNull)
-    if not (j.field("sprites").getOr(JsonNull) is JsonArray(_)) then
+    let colors := j.field("colors")
+    if not (j.field("sprites") is JsonArray(_)) then
         return Err("not a Spritemate project (no sprites)")
     if not (colors is JsonObject(_)) then
         return Err("not a Spritemate project (no colors)")

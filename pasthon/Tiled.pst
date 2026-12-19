@@ -450,7 +450,7 @@ function textOf(j: JsonValue, key: String): String
 
 { The member `key` as a number; `default` when there is none. }
 function integerOf(j: JsonValue, key: String, default: Integer := 0): Result[Integer, String]
-    let value := j.field(key).getOr(JsonNull)
+    let value := j.field(key)
     if value.isNull() then
         return Ok(default)
     if value.integer() is Some(n) then
@@ -483,7 +483,7 @@ function jsonProperties(j: JsonValue): List[Property]
     for p in j.field("properties").items() do
         if p is JsonObject(_) then
             let kind := p.field("type").string().getOr("string")
-            let value := valueText(p.field("value").getOr(JsonNull))
+            let value := valueText(p.field("value"))
             found.add(Property(name: textOf(p, "name"), kind: kind, value: value))
     return found
 
@@ -556,7 +556,7 @@ function jsonCells(
 ): Result[List[Integer], String]
     if not hasMember(j, "data") then
         return Err("{what} has no data")
-    case j.field("data").getOr(JsonNull) of
+    case j.field("data") of
         JsonArray(numbers):
             var gids: List[Integer] := []
             for v in numbers do
@@ -587,7 +587,7 @@ function jsonTileLayer(j: JsonValue, name: String): Result[TileLayer, String]
     )
     let encoding := textOf(j, "encoding")
     let compression := textOf(j, "compression")
-    if j.field("chunks").getOr(JsonNull) is JsonArray(list) then
+    if j.field("chunks") is JsonArray(list) then
         var chunks: List[Chunk] := []
         for c in list do
             var chunk := Chunk(
@@ -631,7 +631,7 @@ function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[
                 )
                 m.layers.add(layer)
             "group":
-                m := try withJsonLayers(m, c.field("layers").getOr(JsonNull), "{name}/")
+                m := try withJsonLayers(m, c.field("layers"), "{name}/")
             "imagelayer":
                 m.skipped.add("image layer {name}")
             else:
@@ -661,7 +661,7 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
     _ := try checkSize("the map", m.width, height: m.height)
     for t in j.field("tilesets").items() do
         m.tilesets.add(try jsonTileset(t))
-    return withJsonLayers(m, j.field("layers").getOr(JsonNull), "")
+    return withJsonLayers(m, j.field("layers"), "")
 
 { --------------------------------------------------------------- the files it names }
 
@@ -725,9 +725,9 @@ function readTemplate(folder: String, name: String): Result[Template, String]
                 return Err("{what} is not valid JSON: {message}")
             Ok(j):
                 if hasMember(j, "object") then
-                    found := Some(try jsonObject(j.field("object").getOr(JsonNull)))
+                    found := Some(try jsonObject(j.field("object")))
                 if hasMember(j, "tileset") then
-                    tileset := try jsonTileset(j.field("tileset").getOr(JsonNull))
+                    tileset := try jsonTileset(j.field("tileset"))
     if found is Some(o) then
         return Ok(Template(object: o, tileset: tileset))
     return Err("{what} has no object")

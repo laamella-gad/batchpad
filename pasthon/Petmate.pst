@@ -28,7 +28,7 @@ function number(j: JsonValue, key: String, first, last: Integer, what: String): 
     return Err("{what} has no {key}")
 
 function array(j: JsonValue, key: String, what: String): Result[List[JsonValue], String]
-    if j.field(key).getOr(JsonNull) is JsonArray(found) then
+    if j.field(key) is JsonArray(found) then
         return Ok(found)
     return Err("{what} has no {key}")
 
@@ -48,15 +48,15 @@ function withFont(
     name: String,
     what: String,
 ): Result[Project, String]
-    let fonts := workspace.field("customFonts").getOr(JsonNull)
+    let fonts := workspace.field("customFonts")
     if not hasMember(fonts, name) then
         return Err("{what} uses charset '{name}', which the workspace doesn't hold")
-    let font := fonts.field(name).getOr(JsonNull)
+    let font := fonts.field(name)
     p.screen.fontName := font.field("name").string().getOr("")
     let charset := "charset {name}"
-    if not (font.field("font").getOr(JsonNull) is JsonObject(_)) then
+    if not (font.field("font") is JsonObject(_)) then
         return Err("{charset} has no font")
-    let bits := try array(font.field("font").getOr(JsonNull), "bits", what: charset)
+    let bits := try array(font.field("font"), "bits", what: charset)
     let size := bits.length()
     if size > 2048 then
         return Err("{charset} has {size} bytes, more than 2048")
