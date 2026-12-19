@@ -217,6 +217,8 @@ batchpad convert ships.spd ships.A [--to seuck-a]
 batchpad convert level.ctm level.B --to seuck-b-sideways
 batchpad convert level.tmx level.ctm --base art.ctm
 batchpad convert level.ctm level.tmx              # and level.png, the tileset
+batchpad convert ships.spd ships.aseprite [--to aseprite|aseprite-tiles] [--palette x.pal]
+batchpad convert level.ctm level.aseprite         # tilemap and tileset
 ```
 
 `--to` defaults to the newest version of the output's kind: `.ctm` CTM V9,
@@ -228,6 +230,14 @@ works here too.
 tiles of the base project, its map replaced by a tile layer of the map. The
 other way, `tmx` or `tiled-json` from a CharPad project writes a Tiled map and its
 tileset image (`.png` next to the map). See tiled.md.
+
+`aseprite` (default for `.aseprite` and `.ase`, #91, #92) writes an Aseprite file,
+to take C64 graphics to a PC tool: one frame per sprite and animations as tags,
+or with `aseprite-tiles` one frame per SpritePad tile; a CharPad project as a
+tilemap layer over a tileset of its chars, the map expanded to chars when it has
+tiles. `--palette` names a `.pal` of the 16 C64 colours (not for `.ctt`, which
+uses the TED colours). Not from Tiled maps: they are a PC format already. See
+aseprite.md.
 
 ### bin
 
