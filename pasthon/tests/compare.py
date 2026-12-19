@@ -110,6 +110,10 @@ def jobs(path, every):
     path = str(path)
     yield ["info", path]
     yield ["info", "--json", path]
+    yield ["convert", path, "out.aseprite"]
+    if every:
+        yield ["convert", "--to", "aseprite-tiles", path, "out.x"]
+        yield ["convert", "--palette", "nope.pal", path, "out.ase"]
     if name.endswith((".tmx", ".tmj", ".json")):
         yield from tiled_jobs(path, every)
     elif name.endswith((".png", ".bmp")):

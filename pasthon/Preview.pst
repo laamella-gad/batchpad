@@ -22,7 +22,7 @@ function columnsFor(count: Integer, columns: Integer, usual: Integer): Integer
 
 { The colour matrix colours the colouring method gives a char cell; `tile` is -1 when the
   cell isn't in a tile (the project's colours then stand in for a per tile colouring). }
-function cellColours(p: Project, ch: Integer, tile: Integer): Colours
+export function cellColours(p: Project, ch: Integer, tile: Integer): Colours
     if p.colouring = ColouringMethod.PerTile and tile >= 0 and tile < p.tiles.length() then
         return p.tiles[tile].colours
     if p.colouring = ColouringMethod.PerChar and ch >= 0 and ch < p.chars.length() then
@@ -73,7 +73,7 @@ procedure drawByte(
 
 { The 8 x 8 pixels of char `ch` in `colours`, at x,y. Nothing for a char that isn't in the
   set. }
-procedure drawChar(
+export procedure drawChar(
     var image: Picture,
     x,
     y: Integer,
@@ -187,7 +187,7 @@ export function tileSheet(p: Project): Result[TileSheet, String]
 
 { 24 x 21 pixels; the background is the project's. When `transparent`, the background
   pixels (bits 00) are left as they are. }
-procedure drawSprite(
+export procedure drawSprite(
     var image: Picture,
     x,
     y: Integer,
@@ -277,7 +277,7 @@ procedure drawSpriteOver(
     if hasOverlay(p.sprites[n]) and over >= 0 and over < p.sprites.length() then
         drawSprite(var image, x, y: y, p: p, number: over, transparent: true)
 
-procedure drawSpriteTile(
+export procedure drawSpriteTile(
     var image: Picture,
     p: SpriteProject,
     n: Integer,

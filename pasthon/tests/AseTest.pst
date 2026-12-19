@@ -1,0 +1,357 @@
+unit AseTest
+
+{ Tests of `Aseprite`: sprite and CharPad projects written as Aseprite files, read back by a
+  small reader of what we write. Ported from tests/tase.nim. `pst test pasthon/tests` runs
+  them in this folder. }
+
+uses (
+    Aseprite from "..", Ctm from "..", Ctt from "..", Image from "..", InOut from "..", Palettes from "..",
+    Petmate from "..", Preview from "..", Spd from "..", Strings, Zlib
+)
+
+type
+    Cel = record
+        layer: Integer
+        kind: Integer
+        width: Integer
+        height: Integer
+        { Inflated pixels, or tiles (4 bytes each). }
+        data: List[Byte] := []
+
+    Frame = record
+        duration: Integer
+        cels: List[Cel] := []
+
+    LayerInfo = record
+        name: String
+        kind: Integer
+
+    TilesetInfo = record
+        tileWidth: Integer
+        tileHeight: Integer
+        count: Integer
+        { Inflated. }
+        pixels: List[Byte]
+
+    TagInfo = record
+        first: Integer
+        last: Integer
+        direction: Integer
+        name: String
+
+    Read = record
+        width: Integer := 0
+        height: Integer := 0
+        colours: Integer := 0
+        transparent: Integer := 0
+        gridWidth: Integer := 0
+        gridHeight: Integer := 0
+        { Red, green, blue, alpha. }
+        palette: List[List[Integer]] := []
+        oldPalette: List[List[Integer]] := []
+        layers: List[LayerInfo] := []
+        tilesets: List[TilesetInfo] := []
+        tags: List[TagInfo] := []
+        frames: List[Frame] := []
+
+const
+    Files = "../../tests/files"
+
+function fileBytes(name: String): List[Byte]
+    return readWhole("{Files}/{name}").value()
+
+function readSpd(name: String): SpriteProject
+    return parseSpd(fileBytes(name)).value()
+
+function readCtm(name: String): Project
+    return parseCtm(fileBytes(name)).value()
+
+{ ------------------------------------------------------------------ the reader }
+
+{ A small reader of what we write, from aseprite's docs/ase-file-specs.md: it checks every
+  size it meets, so a wrong length or count shows up here. }
+
+function u8(d: List[Byte], at: Integer): Integer
+    return Integer(d[at])
+
+function u16(d: List[Byte], at: Integer): Integer
+    return u8(d, at) or (u8(d, at + 1) shl 8)
+
+function u32(d: List[Byte], at: Integer): Integer
+    return u16(d, at) or (u16(d, at + 2) shl 16)
+
+function part(d: List[Byte], start: Integer, stop: Integer): List[Byte]
+    return for i := start to stop - 1 do d[i]
+
+function str(d: List[Byte], at: Integer): String
+    return ofBytes(part(d, at + 2, stop: at + 2 + u16(d, at)))
+
+function unzlib(data: List[Byte]): List[Byte]
+    return data.decompress(Format.Zlib).value()
+
+function parse(d: List[Byte]): Read
+    assert u32(d, 0) = d.length()
+    assert u16(d, 4) = $A5E0
+    { Indexed. }
+    assert u16(d, 12) = 8
+    var r := Read(
+        width: u16(d, 8),
+        height: u16(d, 10),
+        transparent: u8(d, 28),
+        colours: u16(d, 32),
+        gridWidth: u16(d, 40),
+        gridHeight: u16(d, 42),
+    )
+    assert u8(d, 34) = 1 and u8(d, 35) = 1
+    var pos := 128
+    for f := 1 to u16(d, 6) do
+        let size := u32(d, pos)
+        assert u16(d, pos + 4) = $F1FA
+        let count := u32(d, pos + 12)
+        assert u16(d, pos + 6) = min(count, $FFFF)
+        var frame := Frame(duration: u16(d, pos + 8))
+        var p := pos + 16
+        for k := 1 to count do
+            let chunkSize := u32(d, p)
+            let kind := u16(d, p + 4)
+            let c := part(d, p + 6, stop: p + chunkSize)
+            case kind of
+                $0004:
+                    assert u16(c, 0) = 1 and u8(c, 2) = 0
+                    let n := if u8(c, 3) = 0 then 256 else u8(c, 3)
+                    assert c.length() = 4 + 3 * n
+                    for i := 0 to n - 1 do
+                        r.oldPalette.add([u8(c, 4 + 3 * i), u8(c, 5 + 3 * i), u8(c, 6 + 3 * i)])
+                $2019:
+                    assert u32(c, 4) = 0 and u32(c, 8) = u32(c, 0) - 1
+                    assert c.length() = 20 + 6 * u32(c, 0)
+                    for i := 0 to u32(c, 0) - 1 do
+                        let at := 20 + 6 * i
+                        assert u16(c, at) = 0
+                        r.palette.add([u8(c, at + 2), u8(c, at + 3), u8(c, at + 4), u8(c, at + 5)])
+                $2004:
+                    let name := str(c, 16)
+                    let layerKind := u16(c, 2)
+                    assert c.length() = 18 + name.byteLength() + (if layerKind = 2 then 4 else 0)
+                    r.layers.add(LayerInfo(name: name, kind: layerKind))
+                $2023:
+                    assert u32(c, 4) = 6
+                    let name := str(c, 32)
+                    let at := 34 + name.byteLength()
+                    assert c.length() = at + 4 + u32(c, at)
+                    let pixels := unzlib(part(c, at + 4, stop: c.length()))
+                    assert pixels.length() = u16(c, 12) * u16(c, 14) * u32(c, 8)
+                    r.tilesets.add(TilesetInfo(
+                        tileWidth: u16(c, 12),
+                        tileHeight: u16(c, 14),
+                        count: u32(c, 8),
+                        pixels: pixels,
+                    ))
+                $2005:
+                    var cel := Cel(layer: u16(c, 0), kind: u16(c, 7), width: u16(c, 16), height: u16(c, 18))
+                    if cel.kind = 2 then
+                        cel.data := unzlib(part(c, 20, stop: c.length()))
+                        assert cel.data.length() = cel.width * cel.height
+                    else
+                        assert cel.kind = 3 and u16(c, 20) = 32 and u32(c, 22) = $1FFFFFFF
+                        cel.data := unzlib(part(c, 48, stop: c.length()))
+                        assert cel.data.length() = 4 * cel.width * cel.height
+                    frame.cels.add(cel)
+                $2018:
+                    var q := 10
+                    for t := 1 to u16(c, 0) do
+                        let name := str(c, q + 17)
+                        r.tags.add(TagInfo(first: u16(c, q), last: u16(c, q + 2), direction: u8(c, q + 4), name: name))
+                        q := q + 19 + name.byteLength()
+                    assert q = c.length()
+                else:
+                    assert false, "chunk {kind}"
+            p := p + chunkSize
+        assert p = pos + size
+        pos := pos + size
+        r.frames.add(frame)
+    assert pos = d.length()
+    return r
+
+function tiles(c: Cel): List[Integer]
+    return for i := 0 to c.width * c.height - 1 do u32(c.data, 4 * i)
+
+function spritePicture(p: SpriteProject, n: Integer): List[Byte]
+    var image := newPicture(24, height: 21, fill: 16)
+    drawSprite(var image, 0, y: 0, p: p, number: n, transparent: true)
+    return image.pixels
+
+{ The map of a CharPad file as colour numbers. }
+function render(r: Read): List[Byte]
+    let t := r.tilesets[0]
+    let c := r.frames[0].cels[0]
+    let cells := tiles(c)
+    var pixels: List[Byte] := []
+    for y := 0 to r.height - 1 do
+        for x := 0 to r.width - 1 do
+            let n := cells[(y div t.tileHeight) * c.width + x div t.tileWidth]
+            pixels.add(t.pixels[(n * t.tileHeight + y mod t.tileHeight) * t.tileWidth + x mod t.tileWidth])
+    return pixels
+
+function mapPreview(p: Project): List[Byte]
+    return preview(p, "map", columns: 0).value().pixels
+
+function written(p: SpriteProject, tiles: Boolean := false, tick: Integer := 20): Read
+    var leftOut: List[String] := []
+    return parse(toAse(p, var leftOut, tiles: tiles, tick: tick).value())
+
+function written(p: Project, palette: Palette := Vice): Read
+    var leftOut: List[String] := []
+    return parse(toAse(p, var leftOut, palette: palette).value())
+
+function leftOutOf(p: SpriteProject, tiles: Boolean := false): List[String]
+    var leftOut: List[String] := []
+    _ := toAse(p, var leftOut, tiles: tiles)
+    return leftOut
+
+function leftOutOf(p: Project): List[String]
+    var leftOut: List[String] := []
+    _ := toAse(p, var leftOut)
+    return leftOut
+
+{ ------------------------------------------------------------------------ tests }
+
+test "sprites: palette, layers, frames"
+    let p := readSpd("spd5/sprites.spd")
+    assert leftOutOf(p) = ["sprite expansion (sprites are drawn at their own size)"]
+    let r := written(p)
+    assert r.width = 24 and r.height = 21 and r.gridWidth = 24 and r.gridHeight = 21
+    assert r.colours = 17 and r.transparent = 16
+    assert r.palette.length() = 17 and r.oldPalette.length() = 17
+    for i := 0 to 15 do
+        let rgb := [(Vice[i] shr 16) and $FF, (Vice[i] shr 8) and $FF, Vice[i] and $FF]
+        assert r.palette[i] = concat(rgb, [255])
+        assert r.oldPalette[i] = rgb
+    assert r.palette[16][3] = 0
+    assert r.layers = [LayerInfo(name: "sprites", kind: 0), LayerInfo(name: "overlay", kind: 0)]
+    assert r.frames.length() = 6 and r.tags.length() = 0
+    for n := 0 to r.frames.length() - 1 do
+        let f := r.frames[n]
+        assert f.duration = 100
+        assert f.cels[0].layer = 0 and f.cels[0].data = spritePicture(p, n)
+    { Sprite 2 has overlay: sprite 3 lies over it. }
+    assert r.frames[2].cels.length() = 2
+    assert r.frames[2].cels[1].layer = 1 and r.frames[2].cels[1].data = spritePicture(p, 3)
+    assert r.frames[0].cels.length() = 1
+
+test "sprite animations become tags"
+    var p := readSpd("spd5/sprite_anims.spd")
+    let r := written(p)
+    assert r.layers = [LayerInfo(name: "sprites", kind: 0)]
+    let expected := [
+        TagInfo(first: 0, last: 5, direction: 0, name: "animation 0"),
+        TagInfo(first: 2, last: 4, direction: 2, name: "animation 1"),
+    ]
+    assert r.tags = expected
+    { Timer 4 of 20 ms. }
+    assert r.frames.all(f => f.duration = 80)
+    let leftOut := leftOutOf(p)
+    assert leftOut.length() = 1 and leftOut[0].startsWith(prefix: "timers of animations sharing frames")
+    { An unused slot (first 0, last 0) gives no tag and no duration. }
+    p.spriteAnims := [
+        Animation(first: 0, last: 0, timer: 7),
+        Animation(first: 4, last: 1, timer: 2, attributes: $10),
+    ]
+    assert leftOutOf(p).length() = 0
+    let q := written(p, tick: 10)
+    assert q.tags = [TagInfo(first: 1, last: 4, direction: 3, name: "animation 1")]
+    assert q.frames[0].duration = 100 and q.frames[1].duration = 20
+
+test "sprite tiles"
+    let p := readSpd("spd5/tiles_anims.spd")
+    let r := written(p, tiles: true)
+    assert r.width = 48 and r.height = 21 and r.frames.length() = 3
+    let expected := [
+        TagInfo(first: 0, last: 2, direction: 0, name: "tile animation 0"),
+        TagInfo(first: 1, last: 2, direction: 2, name: "tile animation 1"),
+    ]
+    assert r.tags = expected
+    assert r.frames[0].duration = 160
+    assert leftOutOf(p, tiles: true).indexOf("sprite animations (the frames are tiles)") is Some(_)
+    var image := newPicture(48, height: 21, fill: 16)
+    drawSpriteTile(var image, p, 1, transparent: true)
+    assert r.frames[1].cels[0].data = image.pixels
+    { Tile 1 has overlay: tile 2. }
+    assert r.frames[1].cels.length() = 2
+    var over := newPicture(48, height: 21, fill: 16)
+    drawSpriteTile(var over, p, 2, transparent: true)
+    assert r.frames[1].cels[1].data = over.pixels
+    assert leftOutOf(p).indexOf("tiles (write them with --to aseprite-tiles)") is Some(_)
+    var leftOut: List[String] := []
+    assert toAse(readSpd("spd5/sprites.spd"), var leftOut, tiles: true) is Err(_)
+
+test "CharPad maps draw like the map preview"
+    let names := [
+        "ecm_perproject_notiles.ctm",
+        "mctext_pertile.ctm",
+        "mcbitmap_pertile.ctm",
+        "hiresbitmap_perchar.ctm",
+        "mctext_perchar_big.ctm",
+        "hirestext_perchar_notiles.ctm",
+    ]
+    for name in names do
+        let p := readCtm("ctm9/{name}")
+        let r := written(p)
+        assert r.layers = [LayerInfo(name: "map", kind: 2)] and r.frames.length() = 1 and r.gridWidth = 8, name
+        assert render(r) = mapPreview(p), name
+        assert p.tileSystem = (leftOutOf(p).indexOf("tiles (the map is expanded to chars)") is Some(_)), name
+
+test "tileset: tile 0 empty, then the chars in order"
+    let p := readCtm("ctm9/hirestext_perchar_notiles.ctm")
+    let r := written(p)
+    let t := r.tilesets[0]
+    assert t.tileWidth = 8 and t.tileHeight = 8 and t.count = p.chars.length() + 1
+    assert part(t.pixels, 0, stop: 64) = (for i := 1 to 64 do Byte(16))
+    for ch := 0 to p.chars.length() - 1 do
+        var image := newPicture(8, height: 8, fill: 0)
+        drawChar(var image, 0, y: 0, p: p, ch: ch, colours: cellColours(p, ch, tile: -1))
+        assert part(t.pixels, (ch + 1) * 64, stop: (ch + 2) * 64) = image.pixels
+    let cells := tiles(r.frames[0].cels[0])
+    for i := 0 to cells.length() - 1 do
+        assert cells[i] = Integer(p.map[i]) + 1
+
+test "a char in another colour gets its own tile"
+    var p := readCtm("ctm9/hirestext_perchar_notiles.ctm")
+    p.cellColours := for v in p.map do p.chars[Integer(v)].colours[0]
+    let other := (p.cellColours[0] + 1) and 15
+    { The first cell in another colour. }
+    p.cellColours[0] := other
+    let r := written(p)
+    assert render(r) = mapPreview(p)
+    assert r.tilesets[0].count = p.chars.length() + 2
+    assert tiles(r.frames[0].cels[0])[0] = p.chars.length() + 1
+    { The same look twice is one tile. }
+    p.cellColours[1] := other
+    p.map[1] := p.map[0]
+    assert written(p).tilesets[0].count = p.chars.length() + 2
+    let q := parsePetmate(fileBytes("petmate/screens.petmate"), 0).value()
+    assert render(written(q)) = mapPreview(q)
+
+test "CharPad C16 uses the TED palette"
+    let p := parseCtt(fileBytes("ctt9/text-mc-tiles.ctt")).value()
+    let r := written(p, palette: tedPalette())
+    assert r.colours = 129 and r.transparent = 128
+    assert render(r) = mapPreview(p)
+
+test "refusals"
+    var p := readCtm("ctm9/mctext_pertile.ctm")
+    p.mapWidth := 0
+    var leftOut: List[String] := []
+    assert toAse(p, var leftOut) is Err(_)
+    var s := readSpd("spd5/sprites.spd")
+    s.sprites := []
+    assert toAse(s, var leftOut) is Err(_)
+
+test "the files in tests/files/aseprite are what we write"
+    var leftOut: List[String] := []
+    let sprites := toAse(readSpd("spd5/sprites.spd"), var leftOut).value()
+    assert sprites = fileBytes("aseprite/sprites.aseprite")
+    let tiles := toAse(readSpd("spd5/tiles_anims.spd"), var leftOut, tiles: true).value()
+    assert tiles = fileBytes("aseprite/tiles.aseprite")
+    let map := toAse(readCtm("ctm9/mctext_pertile.ctm"), var leftOut).value()
+    assert map = fileBytes("aseprite/map.aseprite")

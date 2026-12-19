@@ -47,7 +47,7 @@ function chunk(kind: String, data: List[Byte]): List[Byte]
     return concat(concat(highFirst(data.length(), count: 4), body), sum)
 
 { A zlib stream of stored (uncompressed) blocks. }
-function zlibStored(data: List[Byte]): List[Byte]
+export function zlibStored(data: List[Byte]): List[Byte]
     var stream: List[Byte] := [$78, $01]
     var at := 0
     var isLast := false

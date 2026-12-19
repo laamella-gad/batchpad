@@ -140,7 +140,13 @@ function runConvert(p: Parsed): Result[List[Output], Failure]
                     return about(basePath, Err(message))
         else
             return about(input, Err("--base is for a Tiled map"))
-    let made := converted(project, path, format: given(p, "to"), leftOut: var leftOut)
+    let made := converted(
+        project,
+        path,
+        format: given(p, "to"),
+        leftOut: var leftOut,
+        paletteFile: given(p, "palette"),
+    )
     let outputs := try about(input, made)
     _ := try about(input, reportLeftOut(p, path, leftOut))
     return Ok(outputs)

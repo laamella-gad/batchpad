@@ -4,8 +4,8 @@
 [Aseprite](https://www.aseprite.org/) file (#91, #92), so C64 graphics can be
 edited, and exported to PC formats, in a PC tool. Written from Aseprite's
 [file format spec](https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md),
-in `src/batchpad/aseprite.nim`. There is no reader: Aseprite files don't go back
-to C64 formats. `tests/tase.nim` reads the files back with its own small
+in `pasthon/Aseprite.pst`. There is no reader: Aseprite files don't go back
+to C64 formats. `pasthon/tests/AseTest.pst` reads the files back with its own small
 reader. Checked in Aseprite 1.3.18 (#94): the files in `tests/files/aseprite/`
 load with their frames, layers, tags and durations; the map's sheet is pixel
 for pixel `batchpad png x.ctm map`, the sprites' sheet the `png` preview (plus

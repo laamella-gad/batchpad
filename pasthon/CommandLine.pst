@@ -123,13 +123,14 @@ function convertCommand(): Command
             option(
                 "to",
                 value: "FORMAT",
-                help: "ctm1 to ctm9, ctt8, ctt9, spd0 to spd5, spr, spr12, spm, tmd, petmate, tmx, tiled-json, seuck-a, seuck-b or seuck-b-sideways; default from the output's extension",
+                help: "ctm1 to ctm9, ctt8, ctt9, spd0 to spd5, spr, spr12, spm, tmd, petmate, tmx, tiled-json, aseprite, aseprite-tiles, seuck-a, seuck-b or seuck-b-sideways; default from the output's extension",
             ),
             option(
                 "base",
                 value: "FILE",
                 help: "For a Tiled map: the CharPad project its chars and tiles come from",
             ),
+            option("palette", value: "FILE", help: "For aseprite: .pal file of the 16 C64 colours"),
             inputFormat(),
             setting(),
             flag("quiet", help: "Hides warnings about what is left out"),

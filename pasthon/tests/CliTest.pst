@@ -666,6 +666,36 @@ test "bmp"
     assert code(t, ["bmp", src, "chars", "--palette", at(t, "nope.pal")]) = 1
     assert code(t, ["bmp", src, "chars", "--scale", "0"]) = 2
 
+test "convert to Aseprite"
+    let t := newFolder()
+    defer _ := t.removeTree()
+    let spd := input("spd5/sprites.spd")
+    assert code(t, ["convert", spd, at(t, "s.aseprite")]) = 0
+    assert bytesOf(at(t, "s.aseprite")) = bytesOf(input("aseprite/sprites.aseprite"))
+    assert code(t, ["convert", spd, at(t, "s.ase")]) = 0
+    assert bytesOf(at(t, "s.ase")) = bytesOf(at(t, "s.aseprite"))
+    let tiles := ["convert", input("spd5/tiles_anims.spd"), at(t, "t.aseprite"), "--to", "aseprite-tiles"]
+    assert code(t, tiles) = 0
+    assert bytesOf(at(t, "t.aseprite")) = bytesOf(input("aseprite/tiles.aseprite"))
+    let ctm := input("ctm9/mctext_pertile.ctm")
+    let r := batchpad(t, ["convert", ctm, at(t, "m.aseprite")])
+    assert r.code = 0 and has(r.err, "left out tiles (the map is expanded to chars)"), r.err
+    assert bytesOf(at(t, "m.aseprite")) = bytesOf(input("aseprite/map.aseprite"))
+    assert code(t, ["convert", ctm, at(t, "m2.aseprite"), "--strict"]) = 1
+    { A palette of reds: entry 1 of the palette chunk is #010000. }
+    let reds := (for i := 0 to 15 do "#0{"0123456789ABCDEF".slice(i, i + 1)}0000\n").join(separator: "")
+    writeFile(at(t, "red.pal"), reds.toBytes())
+    let pal := ["--palette", at(t, "red.pal")]
+    assert code(t, concat(["convert", spd, at(t, "r.aseprite")], pal)) = 0
+    assert containsBytes(bytesOf(at(t, "r.aseprite")), [0, 0, 1, 0, 0, $FF])
+    assert code(t, concat(["convert", ctm, at(t, "x.ctm")], pal)) = 1
+    let ctt := input("ctt9/text-mc-tiles.ctt")
+    assert code(t, ["convert", ctt, at(t, "c.aseprite")]) = 0
+    assert code(t, concat(["convert", ctt, at(t, "c.aseprite")], pal)) = 1
+    assert code(t, ["convert", ctm, at(t, "x.aseprite"), "--to", "aseprite-tiles"]) = 1
+    assert code(t, ["convert", spd, at(t, "x.aseprite"), "--to", "aseprite-tiles"]) = 1
+    assert code(t, ["convert", input("tiled/csv.tmx"), at(t, "x.aseprite")]) = 1
+
 test "fromimage"
     let t := newFolder()
     defer _ := t.removeTree()

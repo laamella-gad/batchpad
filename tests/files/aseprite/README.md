@@ -1,6 +1,6 @@
 # Aseprite test files
 
-Written by batchpad's `convert` (#91, #92); `tests/tase.nim` checks that the
+Written by batchpad's `convert` (#91, #92); `pasthon/tests/AseTest.pst` checks that the
 writer still makes exactly these bytes, and reads them back with its own small
 reader. Opened and checked in Aseprite 1.3.18 (#94).
 

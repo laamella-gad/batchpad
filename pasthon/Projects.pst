@@ -3,8 +3,8 @@ unit Projects
 { Reading a project of any format, and converting it to another. }
 
 uses (
-    Ctm, Ctt, Files, Image, InOut, Palettes, Paths, Petmate, Preview, Settings, Seuck, Spd, Spm, Strings, Tiled,
-    TiledBin, TiledWrite, Tmd
+    Aseprite, Ctm, Ctt, Files, Image, InOut, Palettes, Paths, Petmate, Preview, Settings, Seuck, Spd, Spm, Strings,
+    Tiled, TiledBin, TiledWrite, Tmd
 )
 
 type
@@ -28,6 +28,8 @@ const
         ".tmx": "tmx",
         ".tmj": "tiled-json",
         ".json": "tiled-json",
+        ".aseprite": "aseprite",
+        ".ase": "aseprite",
     ]
 
 { The first byte of `data` that isn't white space, or 0. }
@@ -181,21 +183,55 @@ export function formatVersion(format: String, prefix: String): Option[Integer]
     return None
 
 { The files of `p` in `format` (empty to take it from the extension of `path`). What the
-  format can't hold gets a line in `leftOut`. }
+  format can't hold gets a line in `leftOut`. `paletteFile` is a .pal file for Aseprite
+  output. }
 export function converted(
     p: AnyProject,
     path: String,
     format: String,
     var leftOut: List[String],
+    paletteFile: String := "",
 ): Result[List[Output], String]
     if format = "" then
         if formatOf(path) is Some(known) then
-            return converted(p, path, format: known, leftOut: var leftOut)
+            return converted(p, path, format: known, leftOut: var leftOut, paletteFile: paletteFile)
         return Err("can't tell the output format from {path}; use --to")
+    let isAseprite := format = "aseprite" or format = "aseprite-tiles"
+    if paletteFile <> "" and not isAseprite then
+        return Err("--palette is for aseprite output")
+    if isAseprite then
+        return asepriteFile(p, path, format: format, paletteFile: paletteFile, leftOut: var leftOut)
     case p of
         Project(c): return convertedCtm(c, path, format: format, leftOut: var leftOut)
         SpriteProject(s): return convertedSpd(s, path, format: format, leftOut: var leftOut)
         TiledMap(m): return convertedTiled(m, path, format: format)
+
+function asepriteFile(
+    p: AnyProject,
+    path: String,
+    format: String,
+    paletteFile: String,
+    var leftOut: List[String],
+): Result[List[Output], String]
+    case p of
+        TiledMap(_):
+            return Err("a Tiled map is a PC format already; convert the CharPad project it comes from")
+        SpriteProject(s):
+            let palette := if paletteFile = "" then Vice else try readPalette(paletteFile)
+            let tiles := format = "aseprite-tiles"
+            return Ok(one(path, try toAse(s, var leftOut, tiles: tiles, palette: palette)))
+        Project(c):
+            if format = "aseprite-tiles" then
+                let how := "a CharPad map becomes a tilemap with --to aseprite"
+                return Err("aseprite-tiles is for SpritePad projects; {how}")
+            if c.ted and paletteFile <> "" then
+                return Err("--palette holds 16 C64 colours; a CharPad C16 project uses the 128 TED colours")
+            var palette := Vice
+            if c.ted then
+                palette := tedPalette()
+            else if paletteFile <> "" then
+                palette := try readPalette(paletteFile)
+            return Ok(one(path, try toAse(c, var leftOut, palette: palette)))
 
 function unknownFormat[T](format: String): Result[T, String]
     return Err("unknown output format: {format}")

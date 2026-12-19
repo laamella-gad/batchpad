@@ -257,11 +257,7 @@ test "infinite maps are flattened to the chunks' box"
     assert l.originX = 0 and l.originY = 0
 
 function tileLayersOf(m: TiledMap): List[TileLayer]
-    var all: List[TileLayer] := []
-    for l in m.layers do
-        if l is TileLayer(t) then
-            all.add(t)
-    return all
+    return for l in m.layers do if l is TileLayer(t) then t
 
 { `m` written as TMX or as JSON and read back. }
 function again(m: TiledMap, xml: Boolean): TiledMap

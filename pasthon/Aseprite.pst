@@ -1,0 +1,447 @@
+unit Aseprite
+
+{ Aseprite files (`.aseprite`, `.ase`) made from sprite and CharPad projects, so C64 graphics
+  can be edited and exported in a PC tool (#91, #92). Written from aseprite's
+  docs/ase-file-specs.md; what we write is described in docs/aseprite.md. }
+
+uses Ctm, Image, Palettes, Preview, Spd, Strings
+
+type
+    AseLayer = record
+        name: String
+        { A tilemap layer on tileset 0. }
+        tilemap: Boolean := false
+
+    Cel = record
+        layer: Integer
+        { In pixels, or in tiles for a tilemap cel. }
+        width: Integer
+        height: Integer
+        { Colour numbers, or nothing for a tilemap cel. }
+        pixels: List[Byte] := []
+        { Tileset entries of a tilemap cel. }
+        tiles: List[Integer] := []
+
+    Tag = record
+        first: Integer
+        last: Integer
+        { 0 forward, 1 reverse, 2 ping-pong, 3 ping-pong reverse. }
+        direction: Integer
+        name: String
+
+    AseTileset = record
+        tileWidth: Integer
+        tileHeight: Integer
+        { The tiles stacked top to bottom, entry 0 (empty) first. }
+        pixels: List[Byte] := []
+
+    Ase = record
+        width: Integer := 0
+        height: Integer := 0
+        gridWidth: Integer := 0
+        gridHeight: Integer := 0
+        { The colour numbers; one more entry, transparent, follows. }
+        palette: Palette
+        layers: List[AseLayer] := []
+        tilesets: List[AseTileset] := []
+        frames: List[List[Cel]] := []
+        { Per frame, in milliseconds. }
+        durations: List[Integer] := []
+        tags: List[Tag] := []
+
+const
+    Magic = $A5E0
+    FrameMagic = $F1FA
+    { Milliseconds, for frames no animation plays. }
+    DefaultDuration = 100
+    { Tilemap tile bits, as Aseprite writes them. }
+    TileIdMask = $1FFFFFFF
+    TileXFlip = $20000000
+    TileYFlip = $40000000
+    TileDFlip = $80000000
+
+{ ------------------------------------------------------------------------- bytes }
+
+procedure u8(var s: List[Byte], v: Integer)
+    s.add(Byte(v and $FF))
+
+procedure u16(var s: List[Byte], v: Integer)
+    u8(var s, v)
+    u8(var s, v shr 8)
+
+procedure u32(var s: List[Byte], v: Integer)
+    u16(var s, v and $FFFF)
+    u16(var s, (v shr 16) and $FFFF)
+
+procedure zeros(var s: List[Byte], n: Integer)
+    for i := 1 to n do
+        s.add(0)
+
+procedure str(var s: List[Byte], v: String)
+    let bytes := v.toBytes()
+    u16(var s, bytes.length())
+    s.append(bytes)
+
+function chunk(kind: Integer, data: List[Byte]): List[Byte]
+    var c: List[Byte] := []
+    u32(var c, data.length() + 6)
+    u16(var c, kind)
+    c.append(data)
+    return c
+
+function transparent(a: Ase): Integer
+    return a.palette.length()
+
+{ The new palette chunk, and the old one for older readers (Aseprite writes it too when the
+  palette has no alpha and at most 256 colours). }
+function paletteChunks(a: Ase): List[List[Byte]]
+    let count := a.palette.length()
+    var old: List[Byte] := []
+    u16(var old, 1)
+    u8(var old, 0)
+    { 256 is 0. }
+    u8(var old, count + 1)
+    var new: List[Byte] := []
+    u32(var new, count + 1)
+    u32(var new, 0)
+    u32(var new, count)
+    zeros(var new, 8)
+    for c in a.palette do
+        let rgb := [(c shr 16) and $FF, (c shr 8) and $FF, c and $FF]
+        for v in rgb do
+            u8(var old, v)
+        u16(var new, 0)
+        for v in rgb do
+            u8(var new, v)
+        u8(var new, 255)
+    { The transparent entry: black, fully transparent in the new chunk. }
+    zeros(var old, 3)
+    u16(var new, 0)
+    zeros(var new, 4)
+    return [chunk($0004, old), chunk($2019, new)]
+
+function tilesetChunk(t: AseTileset, n: Integer): List[Byte]
+    var d: List[Byte] := []
+    u32(var d, n)
+    { Tiles in this file; tile 0 is the empty tile. }
+    u32(var d, 2 or 4)
+    u32(var d, t.pixels.length() div (t.tileWidth * t.tileHeight))
+    u16(var d, t.tileWidth)
+    u16(var d, t.tileHeight)
+    { The base index, as Aseprite shows tile numbers. }
+    u16(var d, 1)
+    zeros(var d, 14)
+    str(var d, "tileset {n}")
+    let z := zlibStored(t.pixels)
+    u32(var d, z.length())
+    d.append(z)
+    return chunk($2023, d)
+
+function layerChunk(l: AseLayer): List[Byte]
+    var d: List[Byte] := []
+    { Visible, editable. }
+    u16(var d, 1 or 2)
+    u16(var d, if l.tilemap then 2 else 0)
+    { Child level, two ignored words, blend mode normal. }
+    zeros(var d, 8)
+    u8(var d, 255)
+    zeros(var d, 3)
+    str(var d, l.name)
+    if l.tilemap then
+        u32(var d, 0)
+    return chunk($2004, d)
+
+function celChunk(c: Cel): List[Byte]
+    var d: List[Byte] := []
+    u16(var d, c.layer)
+    { x, y. }
+    zeros(var d, 4)
+    { Opacity. }
+    u8(var d, 255)
+    if c.tiles.length() > 0 then
+        { A compressed tilemap, z-index 0. }
+        u16(var d, 3)
+        u16(var d, 0)
+        zeros(var d, 5)
+        u16(var d, c.width)
+        u16(var d, c.height)
+        { Bits per tile. }
+        u16(var d, 32)
+        for mask in [TileIdMask, TileXFlip, TileYFlip, TileDFlip] do
+            u32(var d, mask)
+        zeros(var d, 10)
+        var raw: List[Byte] := []
+        for t in c.tiles do
+            u32(var raw, t)
+        d.append(zlibStored(raw))
+    else
+        { A compressed image, z-index 0. }
+        u16(var d, 2)
+        u16(var d, 0)
+        zeros(var d, 5)
+        u16(var d, c.width)
+        u16(var d, c.height)
+        d.append(zlibStored(c.pixels))
+    return chunk($2005, d)
+
+function tagsChunk(tags: List[Tag]): List[Byte]
+    var d: List[Byte] := []
+    u16(var d, tags.length())
+    zeros(var d, 8)
+    for t in tags do
+        u16(var d, t.first)
+        u16(var d, t.last)
+        u8(var d, t.direction)
+        { Repeat: as the player likes. }
+        u16(var d, 0)
+        zeros(var d, 6)
+        { The old tag colour. }
+        zeros(var d, 4)
+        str(var d, t.name)
+    return chunk($2018, d)
+
+function format(a: Ase): Result[List[Byte], String]
+    if a.width < 1 or a.width > 65535 or a.height < 1 or a.height > 65535 then
+        return Err("a picture of {a.width} x {a.height} pixels doesn't fit an Aseprite file")
+    let frameCount := a.frames.length()
+    if frameCount < 1 or frameCount > 65535 then
+        return Err("an Aseprite file holds 1 to 65535 frames, not {frameCount}")
+    if a.palette.length() + 1 > 256 then
+        return Err("an Aseprite palette of more than 256 colours")
+    var body: List[Byte] := []
+    for f := 0 to frameCount - 1 do
+        var chunks: List[List[Byte]] := []
+        if f = 0 then
+            chunks.append(paletteChunks(a))
+            for n := 0 to a.tilesets.length() - 1 do
+                chunks.add(tilesetChunk(a.tilesets[n], n))
+            for l in a.layers do
+                chunks.add(layerChunk(l))
+            if a.tags.length() > 0 then
+                chunks.add(tagsChunk(a.tags))
+        for c in a.frames[f] do
+            chunks.add(celChunk(c))
+        var size := 16
+        for c in chunks do
+            size := size + c.length()
+        u32(var body, size)
+        u16(var body, FrameMagic)
+        u16(var body, min(chunks.length(), $FFFF))
+        u16(var body, a.durations[f])
+        zeros(var body, 2)
+        u32(var body, chunks.length())
+        for c in chunks do
+            body.append(c)
+    var h: List[Byte] := []
+    u32(var h, 128 + body.length())
+    u16(var h, Magic)
+    u16(var h, frameCount)
+    u16(var h, a.width)
+    u16(var h, a.height)
+    { Indexed. }
+    u16(var h, 8)
+    { Layer opacity is valid. }
+    u32(var h, 1)
+    { The old speed field. }
+    u16(var h, DefaultDuration)
+    zeros(var h, 8)
+    u8(var h, transparent(a))
+    zeros(var h, 3)
+    u16(var h, a.palette.length() + 1)
+    { Square pixels, grid position. }
+    u8(var h, 1)
+    u8(var h, 1)
+    zeros(var h, 4)
+    u16(var h, a.gridWidth)
+    u16(var h, a.gridHeight)
+    zeros(var h, 84)
+    h.append(body)
+    return Ok(h)
+
+{ ---------------------------------------------------------------- sprite projects }
+
+function blank(a: Ase, width, height: Integer): Picture
+    return newPicture(width, height: height, fill: Byte(transparent(a)))
+
+{ Animations as tags, and their timers as the durations of their frames. One frame
+  animations are skipped: SpritePad keeps its unused animation slots as first 0, last 0, and
+  one frame doesn't animate anything. }
+procedure addTags(
+    var a: Ase,
+    anims: List[Animation],
+    count: Integer,
+    what: String,
+    tick: Integer,
+    var leftOut: List[String],
+)
+    var timed := for i := 1 to count do false
+    var clash := false
+    for n := 0 to anims.length() - 1 do
+        let an := anims[n]
+        let first := Integer(an.first)
+        let last := Integer(an.last)
+        if first = last then
+            continue
+        let low := min(first, last)
+        let high := max(first, last)
+        if high >= count then
+            leftOut.add("{what} {n} (it uses frame {high} of {count})")
+            continue
+        var direction := if last < first then 1 else 0
+        if isPingPong(an) then
+            direction := direction + 2
+        a.tags.add(Tag(first: low, last: high, direction: direction, name: "{what} {n}"))
+        let ms := min(max(max(1, Integer(an.timer)) * tick, 1), 65535)
+        for f := low to high do
+            if not timed[f] then
+                a.durations[f] := ms
+                timed[f] := true
+            else if a.durations[f] <> ms then
+                clash := true
+    if clash then
+        let why := "each frame has one duration in Aseprite; the first animation's counts"
+        leftOut.add("timers of {what}s sharing frames ({why})")
+
+{ One frame per sprite (with `tiles`, per tile) on a layer `sprites`, the background colour
+  transparent, multicolour pixels two wide; a sprite or tile with overlay has what lies over
+  it on a layer `overlay`. Animations become tags, their timers (`tick` ms each) frame
+  durations. }
+export function toAse(
+    p: SpriteProject,
+    var leftOut: List[String],
+    tiles: Boolean := false,
+    palette: Palette := Vice,
+    tick: Integer := 20,
+): Result[List[Byte], String]
+    var a := Ase(palette: palette)
+    if tiles and not p.tileSystem then
+        return Err("the project has no tiles")
+    let count := if tiles then p.tiles.length() else p.sprites.length()
+    if count = 0 then
+        return Err(if tiles then "the project has no tiles" else "the project has no sprites")
+    a.width := if tiles then p.tileWidth * 24 else 24
+    a.height := if tiles then p.tileHeight * 21 else 21
+    a.gridWidth := 24
+    a.gridHeight := 21
+    a.layers := [AseLayer(name: "sprites"), AseLayer(name: "overlay")]
+    a.durations := for i := 1 to count do DefaultDuration
+    var usesOverlay := false
+    for n := 0 to count - 1 do
+        var image := blank(a, a.width, height: a.height)
+        var over := image
+        var cels: List[Cel] := []
+        if tiles then
+            drawSpriteTile(var image, p, n, transparent: true)
+            let o := n + Integer(p.tileOverlay)
+            if hasOverlay(p.tiles[n]) and o >= 0 and o < p.tiles.length() then
+                drawSpriteTile(var over, p, o, transparent: true)
+                usesOverlay := true
+                cels.add(Cel(layer: 1, width: a.width, height: a.height, pixels: over.pixels))
+        else
+            drawSprite(var image, 0, y: 0, p: p, number: n, transparent: true)
+            let o := n + Integer(p.spriteOverlay)
+            if hasOverlay(p.sprites[n]) and o >= 0 and o < p.sprites.length() then
+                drawSprite(var over, 0, y: 0, p: p, number: o, transparent: true)
+                usesOverlay := true
+                cels.add(Cel(layer: 1, width: a.width, height: a.height, pixels: over.pixels))
+        let base := Cel(layer: 0, width: a.width, height: a.height, pixels: image.pixels)
+        a.frames.add(concat([base], cels))
+    if not usesOverlay then
+        a.layers := [a.layers[0]]
+    if tiles then
+        addTags(var a, p.tileAnims, count, what: "tile animation", tick: tick, leftOut: var leftOut)
+        if p.spriteAnims.length() > 0 then
+            leftOut.add("sprite animations (the frames are tiles)")
+    else
+        addTags(var a, p.spriteAnims, count, what: "animation", tick: tick, leftOut: var leftOut)
+        if p.tileSystem and p.tiles.length() > 0 then
+            leftOut.add("tiles (write them with --to aseprite-tiles)")
+    if p.sprites.any(s => isWide(s) or isHigh(s)) then
+        leftOut.add("sprite expansion (sprites are drawn at their own size)")
+    return format(a)
+
+{ -------------------------------------------------------------- CharPad projects }
+
+{ Char `ch` in `colours`, 8 x 8; colour 0 where nothing is drawn (a char past the set), as
+  the Nim version did. }
+function look(p: Project, ch: Integer, colours: Colours): List[Byte]
+    var image := newPicture(8, height: 8, fill: 0)
+    drawChar(var image, 0, y: 0, p: p, ch: ch, colours: colours)
+    return image.pixels
+
+{ Whether `all` holds `part` from `at` on. }
+function holds(all: List[Byte], at: Integer, part: List[Byte]): Boolean
+    for i := 0 to part.length() - 1 do
+        if all[at + i] <> part[i] then
+            return false
+    return true
+
+{ A tilemap layer `map` over the whole map, on a tileset of 8 x 8 tiles: tile 0 empty, tile
+  n + 1 char n in the colours the colouring method gives it alone; a char that shows
+  otherwise somewhere (per tile colours, a cell colour, an ECM background) gets an extra tile
+  for each look. The map is expanded to chars when the project has tiles. }
+export function toAse(
+    p: Project,
+    var leftOut: List[String],
+    palette: Palette := Vice,
+): Result[List[Byte], String]
+    if p.mapWidth = 0 or p.mapHeight = 0 then
+        return Err("the project has no map")
+    var a := Ase(palette: palette, gridWidth: 8, gridHeight: 8)
+    let tw := if p.tileSystem then p.tileWidth else 1
+    let th := if p.tileSystem then p.tileHeight else 1
+    let w := p.mapWidth * tw
+    let h := p.mapHeight * th
+    a.width := w * 8
+    a.height := h * 8
+    var count := p.chars.length()
+    if not p.tileSystem then
+        for v in p.map do
+            count := max(count, Integer(v) + 1)
+    var tileset := AseTileset(tileWidth: 8, tileHeight: 8)
+    var looks: Map[List[Byte], Integer] := [:]
+    tileset.pixels.append(blank(a, 8, height: 8).pixels)
+    for ch := 0 to count - 1 do
+        let pixels := look(p, ch, colours: cellColours(p, ch, tile: -1))
+        let n := tileset.pixels.length() div 64
+        tileset.pixels.append(pixels)
+        if looks.get(pixels) is None then
+            looks[pixels] := n
+    var tiles := for i := 1 to w * h do 0
+    let ownColours := p.cellColours.length() = p.map.length()
+    for my := 0 to p.mapHeight - 1 do
+        for mx := 0 to p.mapWidth - 1 do
+            let v := Integer(p.map[my * p.mapWidth + mx])
+            for i := 0 to tw * th - 1 do
+                let x := mx * tw + i mod tw
+                let y := my * th + i div tw
+                var ch := v
+                var colours := cellColours(p, v, tile: -1)
+                if p.tileSystem then
+                    { An empty cell. }
+                    if v >= p.tiles.length() then
+                        continue
+                    ch := Integer(p.tiles[v].cells[i])
+                    colours := cellColours(p, ch, tile: v)
+                else if ownColours then
+                    colours[0] := p.cellColours[my * p.mapWidth + mx]
+                let pixels := look(p, ch, colours: colours)
+                var n := ch + 1
+                if ch >= count or not holds(tileset.pixels, n * 64, part: pixels) then
+                    n := looks.get(pixels).getOr(0)
+                    if n = 0 then
+                        n := tileset.pixels.length() div 64
+                        tileset.pixels.append(pixels)
+                        looks[pixels] := n
+                tiles[y * w + x] := n
+    a.tilesets := [tileset]
+    a.layers := [AseLayer(name: "map", tilemap: true)]
+    a.frames := [[Cel(layer: 0, width: w, height: h, tiles: tiles)]]
+    a.durations := [DefaultDuration]
+    if p.tileSystem then
+        leftOut.add("tiles (the map is expanded to chars)")
+    if p.triggers.length() > 0 then
+        leftOut.add("the trigger map")
+    if p.chars.any(c => c.material <> 0) then
+        leftOut.add("char materials")
+    return format(a)
