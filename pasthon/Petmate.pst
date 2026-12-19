@@ -102,7 +102,7 @@ export function parsePetmate(data: List[Byte], screen: Integer): Result[Project,
         return Err("{what} has {length(rows)} rows, not {p.mapHeight}")
     var coloured := for i := 0 to 255 do false
     for y := 0 to p.mapHeight - 1 do
-        let row := items(rows[y])
+        let row := rows[y].items()
         if length(row) <> p.mapWidth then
             return Err("{what}: row {y} doesn't have {p.mapWidth} cells")
         for x := 0 to p.mapWidth - 1 do

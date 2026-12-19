@@ -7,7 +7,7 @@ uses Json, Strings
 
 { The member `key` of `j`, or `null` when `j` has none (or isn't an object). }
 export function member(j: JsonValue, key: String): JsonValue
-    return field(j, key).getOr(JsonNull)
+    return j.field(key).getOr(JsonNull)
 
 { `j` as a whole number, or `None` if it isn't one. }
 export function integerOf(j: JsonValue): Option[Integer]

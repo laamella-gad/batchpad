@@ -11,7 +11,7 @@ type
         export data: List[Byte]
 
 export function readWhole(path: String): Result[List[Byte], String]
-    if open(Paths.path(if path = "-" then "/dev/stdin" else path)) is Ok(f) then
+    if open(Paths::path(if path = "-" then "/dev/stdin" else path)) is Ok(f) then
         if readAllBytes(f) is Ok(data) then
             return Ok(data)
     return Err("cannot open: {path}")

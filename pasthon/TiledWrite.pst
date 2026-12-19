@@ -252,4 +252,4 @@ export function toTmx(m: TiledMap): List[Byte]
                 writeEnd(var w)
     writeEnd(var w)
     { What was just written always reads back; that way it can be indented. }
-    return toBytes("{toString(Xml.parse(text(w)).value(), indent: " ")}\n")
+    return toBytes("{toString(Xml::parse(text(w)).value(), indent: " ")}\n")

@@ -414,7 +414,7 @@ function withXmlLayers(m: TiledMap, e: Element, prefix: String): Result[TiledMap
 
 { Parses a whole .tmx file. }
 export function parseTmx(text: String): Result[TiledMap, String]
-    let parsed := Xml.parse(text)
+    let parsed := Xml::parse(text)
     if parsed is Err(message) then
         return Err("not a Tiled map: {message}")
     let root := parsed.value().root
@@ -445,7 +445,7 @@ function textOf(j: JsonValue, key: String): String
 { The member `key` as a number; `default` when there is none. }
 function integerOf(j: JsonValue, key: String, default: Integer := 0): Result[Integer, String]
     let value := member(j, key)
-    if isNull(value) then
+    if value.isNull() then
         return Ok(default)
     if integerOf(value) is Some(n) then
         return Ok(n)
@@ -476,7 +476,7 @@ function valueText(j: JsonValue): String
 
 function jsonProperties(j: JsonValue): List[Property]
     var found: List[Property] := []
-    for p in items(member(j, "properties")) do
+    for p in member(j, "properties").items() do
         if p is JsonObject(_) then
             let kind := textOf(member(p, "type")).getOr("string")
             let value := valueText(member(p, "value"))
@@ -498,7 +498,7 @@ function jsonTileset(j: JsonValue): Result[Tileset, String]
         imageWidth: try integerOf(j, "imagewidth"),
         imageHeight: try integerOf(j, "imageheight"),
     )
-    for k in items(member(j, "tiles")) do
+    for k in member(j, "tiles").items() do
         let tile := TilesetTile(
             id: try integerOf(k, "id"),
             class: classOf(k),
@@ -611,14 +611,14 @@ function jsonTileLayer(j: JsonValue, name: String): Result[TileLayer, String]
 
 { `m` with the layers in the list `layers` added, their names after `prefix`. }
 function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[TiledMap, String]
-    for c in items(layers) do
+    for c in layers.items() do
         let name := "{prefix}{textOf(c, "name")}"
         case textOf(c, "type") of
             "tilelayer":
                 add(var m.layers, try jsonTileLayer(c, name))
             "objectgroup":
                 var objects: List[TiledObject] := []
-                for o in items(member(c, "objects")) do
+                for o in member(c, "objects").items() do
                     add(var objects, try jsonObject(o))
                 let layer := ObjectLayer(
                     name: name,
@@ -636,7 +636,7 @@ function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[
 
 { Parses a whole Tiled JSON map (.tmj or .json). }
 export function parseTiledJson(text: String): Result[TiledMap, String]
-    let parsed := Json.parse(text)
+    let parsed := Json::parse(text)
     if parsed is Err(message) then
         return Err("not a Tiled map: {message}")
     let j := parsed.value()
@@ -655,7 +655,7 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
         properties: jsonProperties(j),
     )
     _ := try checkSize("the map", m.width, height: m.height)
-    for t in items(member(j, "tilesets")) do
+    for t in member(j, "tilesets").items() do
         add(var m.tilesets, try jsonTileset(t))
     return withJsonLayers(m, member(j, "layers"), "")
 
@@ -663,7 +663,7 @@ export function parseTiledJson(text: String): Result[TiledMap, String]
 
 { The folder that holds the file at `path`: `.` for a bare name. }
 export function folderOf(path: String): String
-    return toString(parent(Paths.path(path)))
+    return toString(parent(Paths::path(path)))
 
 { The file `name` that a file in `folder` names. }
 function inFolder(folder: String, name: String): String
@@ -671,7 +671,7 @@ function inFolder(folder: String, name: String): String
 
 { The text of the file at `path`, a `what` that the map calls `name`. }
 function readNamed(path: String, name: String, what: String): Result[String, String]
-    if not isFile(Paths.path(path)) then
+    if not isFile(Paths::path(path)) then
         return Err("can't find the {what} {name} (looked for {path})")
     return Ok(ofBytes(try readWhole(path)))
 
@@ -684,7 +684,7 @@ function externalTileset(t: Tileset, folder: String): Result[Tileset, String]
     let text := try readNamed(inFolder(folder, name: t.source), name: t.source, what: "tileset")
     var read := Tileset()
     if isXml(text) then
-        case Xml.parse(text) of
+        case Xml::parse(text) of
             Err(message):
                 return Err("tileset {t.source} is not valid XML: {message}")
             Ok(doc):
@@ -692,7 +692,7 @@ function externalTileset(t: Tileset, folder: String): Result[Tileset, String]
                     return Err("tileset {t.source} is not a tileset")
                 read := try xmlTileset(doc.root)
     else
-        case Json.parse(text) of
+        case Json::parse(text) of
             Err(message): return Err("tileset {t.source} is not valid JSON: {message}")
             Ok(j): read := try jsonTileset(j)
     read.firstGid := t.firstGid
@@ -705,7 +705,7 @@ function readTemplate(folder: String, name: String): Result[Template, String]
     var tileset := Tileset()
     var found: Option[TiledObject] := None
     if isXml(text) then
-        case Xml.parse(text) of
+        case Xml::parse(text) of
             Err(message):
                 return Err("{what} is not valid XML: {message}")
             Ok(doc):
@@ -716,7 +716,7 @@ function readTemplate(folder: String, name: String): Result[Template, String]
                 for o in children(doc.root, "object") do
                     found := Some(try xmlObject(o))
     else
-        case Json.parse(text) of
+        case Json::parse(text) of
             Err(message):
                 return Err("{what} is not valid JSON: {message}")
             Ok(j):
@@ -754,7 +754,7 @@ function mapGid(
     return Err("{what} uses tileset {t.tileset.source} that isn't listed in the map")
 
 function absolute(path: String): String
-    return toString(normalize(resolve(currentDirectory(), rest: Paths.path(path))))
+    return toString(normalize(resolve(currentDirectory(), rest: Paths::path(path))))
 
 { `o` with what its template `t` has and the object doesn't set itself: name, class, size,
   properties and the tile. The object keeps its `template`. }

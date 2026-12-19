@@ -334,7 +334,7 @@ test "a CharPad map as a Tiled map"
     assert m.tileWidth = 24 and m.tileHeight = 8 and m.width = 21 and m.height = 13
     assert m.tilesets[0].image = "big.png" and m.tilesets[0].tileCount = 261
     let words := BinOptions(cells: CellFormat.Word)
-    assert part(m, "map", words) = RawBin.binPart(p, "map", words).value()
+    assert part(m, "map", words) = RawBin::binPart(p, "map", words).value()
     { and back, through TMX }
     let back := parseTmx(ofBytes(toTmx(m))).value()
     assert withMap(back, p, var leftOut).value().map = p.map

@@ -119,7 +119,7 @@ function readProject(
             if path = "-" then
                 return Err("a .spr needs a file name, to find its .inf")
             let infPath := "{path}.inf"
-            let inf := if isFile(Paths.path(infPath)) then try readWhole(infPath) else []
+            let inf := if isFile(Paths::path(infPath)) then try readWhole(infPath) else []
             return Ok(try parseSpr(data, inf: inf))
         "ctt":
             return Ok(try parseCtt(data))
@@ -170,7 +170,7 @@ export function loadProject(
 
 { The format that the extension of `path` stands for. }
 export function formatOf(path: String): Option[String]
-    return get(OutputFormats, toLowerCase(extension(Paths.path(path))))
+    return get(OutputFormats, toLowerCase(extension(Paths::path(path))))
 
 { The number after `prefix` in an output format such as `ctm9`. }
 export function formatVersion(format: String, prefix: String): Option[Integer]
@@ -274,9 +274,9 @@ function tiledFiles(
         let reason := "to write its tileset image next to it"
         return Err("a Tiled map made from a CharPad project needs a file name, {reason}")
     { A folder can't be written as a map, as no file can be opened by that name. }
-    if endsWith(path, suffix: "/") or name(Paths.path(path)) = "" then
+    if endsWith(path, suffix: "/") or name(Paths::path(path)) = "" then
         return Err("cannot open: {path}")
-    let imagePath := withExtension(Paths.path(path), extension: ".png")
+    let imagePath := withExtension(Paths::path(path), extension: ".png")
     let sheet := try tileSheet(p)
     let m := try fromProject(p, name(imagePath), sheet, var leftOut)
     let palette := if p.ted then tedPalette() else Vice

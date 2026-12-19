@@ -46,7 +46,7 @@ test "multicolour pens map to the SPD bit pairs"
     p.sprites[0].attributes := $81
     p.sprites[0].data[0] := %00_01_10_11
     let j := json(spmBytes(p))
-    let row := items(items(member(items(member(j, "sprites"))[0], "pixels"))[0])
+    let row := member(member(j, "sprites").items()[0], "pixels").items()[0].items()
     assert (for k := 0 to 7 do integerOf(row[k]).value()) = [0, 0, 2, 2, 1, 1, 3, 3]
     assert length(spm("sprites").sprites) = 6
     assert parseSpm(spmBytes(p)).value().sprites = p.sprites

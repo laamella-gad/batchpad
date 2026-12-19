@@ -78,11 +78,11 @@ test "a CharPad project as a Petmate screen"
     assert length(leftOut) = 2
     assert find(leftOut[0], part: "multicolour") is Some(_)
     assert find(leftOut[1], part: "materials") is Some(_)
-    let fb := items(member(j, "framebufs"))[0]
+    let fb := member(j, "framebufs").items()[0]
     assert textOf(member(fb, "charset")) = Some("custom_1")
     assert integerOf(member(fb, "borderColor")) = Some(0)
     { colours per char now: the first cell's colour; char 1 first seen with 5 }
-    let cell := items(items(member(fb, "framebuf"))[1])[0]
+    let cell := member(fb, "framebuf").items()[1].items()[0]
     assert integerOf(member(cell, "color")) = Some(5)
     { tiles are expanded }
     p.tileSystem := true

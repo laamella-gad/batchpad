@@ -100,7 +100,7 @@ function binOptions(p: Parsed): Result[BinOptions, Failure]
 { The name of the input in the files made from it. }
 function sourceName(p: Parsed): String
     let path := given(p, "input")
-    return if path = "-" then "stdin" else name(Paths.path(path))
+    return if path = "-" then "stdin" else name(Paths::path(path))
 
 { --------------------------------------------------------------------- commands }
 
