@@ -24,16 +24,16 @@ test "hires"
     assert p.displayMode = DisplayMode.HiresText and p.colouring = ColouringMethod.PerChar
     assert p.tileSystem
     assert p.chipColours[0] = 6
-    assert length(p.chars) = 3 and p.chars[1].data[0] = $FF and p.chars[2].colours[0] = 7
-    assert p.tileWidth = 4 and p.tileHeight = 4 and length(p.tiles) = 2
+    assert p.chars.length() = 3 and p.chars[1].data[0] = $FF and p.chars[2].colours[0] = 7
+    assert p.tileWidth = 4 and p.tileHeight = 4 and p.tiles.length() = 2
     assert p.tiles[1].cells[5] = 2
     assert p.mapWidth = 3 and p.mapHeight = 2 and p.map = [0, 1, 0, 1, 0, 1]
-    assert length(p.triggers) = 0
+    assert p.triggers.length() = 0
 
 test "multicolour with a trigger map"
     let p := project("multicolour.tmd")
     assert p.displayMode = DisplayMode.MulticolourText
-    assert collect(take(iter(p.chipColours), 3)) = [0, 11, 12]
+    assert p.chipColours.take(3).collect() = [0, 11, 12]
     assert p.chars[1].colours[0] = 13
     assert p.triggers = [0, 5, 0, 0, 0, 255]
     assert binPart(p, "triggers") = Ok([0, 5, 0, 0, 0, 255])
@@ -47,10 +47,10 @@ test "round trips"
         { via a CTM: the trigger map is left out there }
         var leftOut: List[String] := []
         let back := parseCtm(toCtm(parseTmd(data).value(), 9, var leftOut).value()).value()
-        assert (length(leftOut) > 0) = (name = "multicolour.tmd"), name
+        assert (leftOut.length() > 0) = (name = "multicolour.tmd"), name
         var p := back
         p.version := 0
-        assert length(tmd(p)) = length(data) - length(parseTmd(data).value().triggers), name
+        assert tmd(p).length() = data.length() - parseTmd(data).value().triggers.length(), name
 
 test "detection and bad files"
     assert isTmd(fileBytes("hires.tmd"))
@@ -62,11 +62,11 @@ test "detection and bad files"
     data[4] := 2
     assert parseTmd(data) is Err(_)
     data := fileBytes("hires.tmd")
-    add(var data, 0)
-    data[0] := Byte(length(data))
+    data.add(0)
+    data[0] := Byte(data.length())
     { 1 byte after the map: no trigger map }
     assert parseTmd(data) is Err(_)
-    data := collect(take(iter(fileBytes("hires.tmd")), 30))
+    data := fileBytes("hires.tmd").take(30).collect()
     data[0] := 30
     assert parseTmd(data) is Err(_)
 
@@ -78,25 +78,25 @@ test "writing other projects"
     var leftOut: List[String] := []
     var back := parseTmd(toTmd(p, var leftOut).value()).value()
     assert back.chars[1].colours[0] = 5 and back.chars[0].colours[0] = 3
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     var extra := Tile(cells: for i := 1 to 16 do UInt16(0))
     extra.colours[0] := 9
-    add(var p.tiles, extra)
+    p.tiles.add(extra)
     { char 1 is in tile 1 too, coloured 5 }
     p.tiles[2].cells[0] := 1
     _ := toTmd(p, var leftOut)
-    assert length(leftOut) = 1 and find(leftOut[0], part: "tile colours") is Some(_)
+    assert leftOut.length() = 1 and leftOut[0].find(part: "tile colours") is Some(_)
 
     p := project("hires.tmd")
     p.tiles[0].tag := 4
     p.chars[0].material := 2
     for i := 1 to 300 do
-        add(var p.chars, CharDef())
+        p.chars.add(CharDef())
     p.tiles[1].cells[0] := 290
     leftOut := []
     back := parseTmd(toTmd(p, var leftOut).value()).value()
-    assert length(back.chars) = 256 and back.tiles[1].cells[0] = 0
-    assert length(leftOut) = 4
+    assert back.chars.length() = 256 and back.tiles[1].cells[0] = 0
+    assert leftOut.length() = 4
 
     p.displayMode := DisplayMode.HiresBitmap
     assert toTmd(p, var leftOut) is Err(_)
@@ -104,5 +104,5 @@ test "writing other projects"
     assert toTmd(p, var leftOut) is Err(_)
 
 test "assembler"
-    assert find(asmText(project("multicolour.tmd")), part: "triggermap_data") is Some(_)
-    assert find(asmText(project("hires.tmd")), part: "triggermap_data") is None
+    assert asmText(project("multicolour.tmd")).find(part: "triggermap_data") is Some(_)
+    assert asmText(project("hires.tmd")).find(part: "triggermap_data") is None

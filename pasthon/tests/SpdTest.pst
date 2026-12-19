@@ -31,7 +31,7 @@ function refused(p: SpriteProject, version: Integer := 5): Boolean
 
 { `items` cut or padded with `filler` to `count`. }
 function resized[T](items: List[T], count: Integer, filler: T): List[T]
-    return for i := 0 to count - 1 do if i < length(items) then items[i] else filler
+    return for i := 0 to count - 1 do if i < items.length() then items[i] else filler
 
 function zeros(count: Integer): List[Byte]
     return for i := 1 to count do Byte(0)
@@ -40,7 +40,7 @@ function first(data: List[Byte], count: Integer): List[Byte]
     return for i := 0 to count - 1 do data[i]
 
 function withoutLast(data: List[Byte]): List[Byte]
-    return first(data, length(data) - 1)
+    return first(data, data.length() - 1)
 
 { A V5 header (colours 6, 10, 3, sprite overlay -2, tile overlay 1) and `body`. }
 function v5(
@@ -79,8 +79,8 @@ function diagonal(): SpriteRows
 { Each `.spd` in `folder` written as `version` gives back its bytes; the number of them. }
 function sameBytesIn(folder: String, version: Integer): Integer
     var files := 0
-    for name in listDirectory(path("../../tests/files/{folder}")).value() do
-        if endsWith(name, suffix: ".spd") then
+    for name in path("../../tests/files/{folder}").listDirectory().value() do
+        if name.endsWith(suffix: ".spd") then
             let data := fileBytes("{folder}/{name}")
             assert written(parseSpd(data).value(), version) = data, name
             inc(var files)
@@ -93,10 +93,10 @@ test "V1 sprites"
     assert p.version = 1
     assert p.colours = [6, 10, 3]
     assert p.spriteOverlay = 1 and p.tileOverlay = 1
-    assert length(p.sprites) = 6
+    assert p.sprites.length() = 6
     assert p.sprites[0].data = box()
     assert p.sprites[3].data = diagonal()
-    assert not p.tileSystem and length(p.tiles) = 0 and length(p.tileAnims) = 0
+    assert not p.tileSystem and p.tiles.length() = 0 and p.tileAnims.length() = 0
     let s := p.sprites
     assert colour(s[0]) = 1 and not isMulticolour(s[0])
     assert colour(s[1]) = 5 and isMulticolour(s[1]) and not hasOverlay(s[1])
@@ -108,7 +108,7 @@ test "V1 sprites"
 test "V1 animations"
     let p := readSpd("spd1/anims.spd")
     assert p.colours = [0, 2, 8]
-    assert length(p.sprites) = 6
+    assert p.sprites.length() = 6
     assert p.spriteAnims = [
         Animation(first: 0, last: 5, timer: 4, attributes: $80),
         Animation(first: 2, last: 4, timer: 10, attributes: $90),
@@ -118,7 +118,7 @@ test "V1 animations"
 
 test "V1 errors"
     let one := concat(concat([$53, $50, $44, 1, 0, 0, 6, 10, 3], zeros(64)), [0, 0, 1, $80])
-    assert length(parseSpd(one).value().sprites) = 1
+    assert parseSpd(one).value().sprites.length() = 1
     { short }
     assert parseSpd(withoutLast(one)) is Err(_)
     { trailing byte }
@@ -141,7 +141,7 @@ test "V1 writer leaves out what doesn't fit"
     let p := readSpd("spd1/anims.spd")
     var q := p
     q.sprites := resized(q.sprites, 257, filler: Sprite())
-    assert length(parseSpd(written(q, 1)).value().sprites) = 256
+    assert parseSpd(written(q, 1)).value().sprites.length() = 256
     q := p
     { V1 needs one }
     q.spriteAnims := []
@@ -155,7 +155,7 @@ test "V1 writer leaves out what doesn't fit"
     assert parseSpd(written(q, 1)).value().sprites[0].attributes = $01
     let t := readSpd("spd5/tiles_anims.spd")
     let r := parseSpd(written(t, 1)).value()
-    assert not r.tileSystem and length(r.tiles) = 0 and length(r.tileAnims) = 0
+    assert not r.tileSystem and r.tiles.length() = 0 and r.tileAnims.length() = 0
     assert r.spriteAnims = [Animation(first: 0, last: 3, timer: 6, attributes: $80)]
     { overlay distance was 4 }
     assert r.sprites[0].attributes = $82
@@ -167,7 +167,7 @@ test "V1 writer says what it leaves out"
     let p := readSpd("spd1/anims.spd")
     var leftOut: List[String] := []
     _ := toSpd(p, 1, var leftOut)
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     var q := p
     q.sprites := resized(q.sprites, 257, filler: Sprite())
     q.spriteAnims[0].last := 256
@@ -188,11 +188,11 @@ test "V2 sprites and animations"
     assert p.version = 2
     assert p.colours = [0, 2, 8]
     assert p.spriteOverlay = 1 and p.tileOverlay = 1
-    assert length(p.sprites) = 8
+    assert p.sprites.length() = 8
     assert p.sprites[7].data = diagonal()
     let s := p.sprites[6]
     assert hasOverlay(s) and colour(s) = 11 and isMulticolour(s)
-    assert not p.tileSystem and length(p.tiles) = 0 and length(p.tileAnims) = 0
+    assert not p.tileSystem and p.tiles.length() = 0 and p.tileAnims.length() = 0
     assert p.spriteAnims = [
         Animation(first: 0, last: 5, timer: 4, attributes: $80),
         Animation(first: 2, last: 4, timer: 10, attributes: $90),
@@ -204,18 +204,18 @@ test "V2 sprites and animations"
 test "V2 tiles"
     let p := readSpd("spd2/tiles.spd")
     assert p.colours = [6, 1, 0]
-    assert length(p.sprites) = 4
+    assert p.sprites.length() = 4
     assert p.tileSystem and p.tileWidth = 2 and p.tileHeight = 2
     assert p.tiles = [
         SpriteTile(cells: [0, 1, 2, 3]),
         SpriteTile(cells: [3, 2, 1, 0]),
         SpriteTile(cells: [0, 0, 1, 1]),
     ]
-    assert length(p.spriteAnims) = 0
+    assert p.spriteAnims.length() = 0
 
 test "V2 errors and odd files"
     let one := concat([$53, $50, $44, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 6, 10, 3], zeros(64))
-    assert length(parseSpd(one).value().sprites) = 1
+    assert parseSpd(one).value().sprites.length() = 1
     assert parseSpd(withoutLast(one)) is Err(_)
     assert parseSpd(concat(one, [0])) is Err(_)
     var none := one
@@ -227,7 +227,7 @@ test "V2 errors and odd files"
     counts[7] := 5
     counts[9] := 5
     let p := parseSpd(counts).value()
-    assert length(p.tiles) = 0 and length(p.spriteAnims) = 0
+    assert p.tiles.length() = 0 and p.spriteAnims.length() = 0
 
 test "V2 writing gives back the same bytes"
     assert sameBytesIn("spd2", 2) = 2
@@ -238,7 +238,7 @@ test "V5 to V2"
     assert q.tileSystem and q.tileWidth = 2 and q.tileHeight = 1
     { no attributes, tags, names }
     assert q.tiles = [SpriteTile(cells: [0, 1]), SpriteTile(cells: [2, 3]), SpriteTile(cells: [0, 3])]
-    assert length(q.tileAnims) = 0
+    assert q.tileAnims.length() = 0
     { enabled }
     assert q.spriteAnims = [Animation(first: 0, last: 3, timer: 6, attributes: $80)]
     { overlay distance was 4 }
@@ -252,10 +252,10 @@ test "V2 writer leaves out what doesn't fit"
     q.tiles := resized(q.tiles, 257, filler: SpriteTile(cells: [0, 0, 0, 0]))
     q.spriteAnims := resized(q.spriteAnims, 257, filler: Animation())
     var r := parseSpd(written(q, 2)).value()
-    assert length(r.sprites) = 4096 and length(r.tiles) = 256 and length(r.spriteAnims) = 256
+    assert r.sprites.length() = 4096 and r.tiles.length() = 256 and r.spriteAnims.length() = 256
     q := p
     q.tileWidth := 5
-    for i := 0 to length(q.tiles) - 1 do
+    for i := 0 to q.tiles.length() - 1 do
         q.tiles[i].cells := for j := 0 to 9 do if j = 5 then 3 else 0
     r := parseSpd(written(q, 2)).value()
     assert r.tileWidth = 4 and r.tiles[0].cells = [0, 0, 0, 0, 3, 0, 0, 0]
@@ -264,13 +264,13 @@ test "V2 writer says what it leaves out"
     let p := readSpd("spd2/tiles.spd")
     var leftOut: List[String] := []
     _ := toSpd(p, 2, var leftOut)
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     var q := p
     q.tileWidth := 5
-    for i := 0 to length(q.tiles) - 1 do
+    for i := 0 to q.tiles.length() - 1 do
         q.tiles[i].cells := for j := 0 to 9 do UInt16(0)
     q.tiles[1].tag := 4
-    q.tiles[2].name := toBytes("door")
+    q.tiles[2].name := "door".toBytes()
     _ := toSpd(q, 2, var leftOut)
     assert leftOut = [
         "tile cells past 4 x 4 (the tiles are 5 x 2)",
@@ -285,11 +285,11 @@ test "V5 sprites"
     assert p.version = 5
     assert p.colours = [6, 10, 3]
     assert p.spriteOverlay = 1 and p.tileOverlay = 1
-    assert length(p.sprites) = 6
+    assert p.sprites.length() = 6
     assert p.sprites[0].data = box()
     assert p.sprites[3].data = diagonal()
-    assert not p.tileSystem and length(p.tiles) = 0
-    assert length(p.spriteAnims) = 0 and length(p.tileAnims) = 0
+    assert not p.tileSystem and p.tiles.length() = 0
+    assert p.spriteAnims.length() = 0 and p.tileAnims.length() = 0
     let s := p.sprites
     assert colour(s[0]) = 1 and not isMulticolour(s[0])
     assert colour(s[1]) = 5 and isMulticolour(s[1]) and not hasOverlay(s[1])
@@ -299,19 +299,19 @@ test "V5 sprites"
 
 test "V5 sprite animations"
     let p := readSpd("spd5/sprite_anims.spd")
-    assert length(p.sprites) = 6
+    assert p.sprites.length() = 6
     assert p.spriteAnims = [
         Animation(first: 0, last: 5, timer: 4),
         Animation(first: 2, last: 4, timer: 10, attributes: $10),
     ]
     assert not isPingPong(p.spriteAnims[0]) and isPingPong(p.spriteAnims[1])
-    assert length(p.tileAnims) = 0
+    assert p.tileAnims.length() = 0
 
 test "V5 tiles and tile animations"
     let p := readSpd("spd5/tiles_anims.spd")
     assert p.colours = [11, 1, 0]
     assert p.spriteOverlay = 4 and p.tileOverlay = 1
-    assert length(p.sprites) = 8
+    assert p.sprites.length() = 8
     for i := 0 to 3 do
         assert hasOverlay(p.sprites[i]), "sprite {i}"
     for i := 4 to 7 do
@@ -319,9 +319,9 @@ test "V5 tiles and tile animations"
     assert p.tileSystem
     assert p.tileWidth = 2 and p.tileHeight = 1
     assert p.tiles = [
-        SpriteTile(cells: [0, 1], tag: 1, name: toBytes("left")),
-        SpriteTile(cells: [2, 3], attributes: $10, tag: 2, name: toBytes("right")),
-        SpriteTile(cells: [0, 3], tag: 3, name: toBytes("mixed")),
+        SpriteTile(cells: [0, 1], tag: 1, name: "left".toBytes()),
+        SpriteTile(cells: [2, 3], attributes: $10, tag: 2, name: "right".toBytes()),
+        SpriteTile(cells: [0, 3], tag: 3, name: "mixed".toBytes()),
     ]
     assert hasOverlay(p.tiles[1])
     assert p.spriteAnims = [Animation(first: 0, last: 3, timer: 6)]
@@ -340,10 +340,10 @@ test "V5 errors and odd files"
     let p := parseSpd(data).value()
     { signed }
     assert p.spriteOverlay = -2
-    add(var data, 0)
+    data.add(0)
     assert parseSpd(data) is Err(_)
     { Counts and sizes of parts that are off are ignored. }
-    assert length(parseSpd(v5(0, 1, 7, 3, 3, 2, 2, sprite)).value().spriteAnims) = 0
+    assert parseSpd(v5(0, 1, 7, 3, 3, 2, 2, sprite)).value().spriteAnims.length() = 0
     { Older SpritePad Pro builds keep the tile colour in the low nibble. }
     let q := parseSpd(v5(1, 1, 1, 0, 0, 1, 1, concat(sprite, [0, 0, $13, 0, 0]))).value()
     assert hasOverlay(q.tiles[0]) and q.tiles[0].attributes = $13
@@ -356,12 +356,12 @@ unsafe function tempFolder(): Path
     return tempDirectory().value()
 
 unsafe procedure removeFolder(dir: Path, file: String)
-    _ := removeFile(path(file))
-    _ := removeDirectory(dir)
+    _ := path(file).removeFile()
+    _ := dir.removeDirectory()
 
 test "writing a .spd file reads back the same"
     let dir := tempFolder()
-    let name := "{resolve(dir, rest: "batchpad_tspd.spd")}"
+    let name := "{dir.resolve(rest: "batchpad_tspd.spd")}"
     let p := readSpd("spd5/tiles_anims.spd")
     var leftOut: List[String] := []
     let outputs := converted(p, name, format: "", leftOut: var leftOut).value()
@@ -383,36 +383,36 @@ test "V5 writer errors"
     q.tiles := []
     assert refused(q)
     q := p
-    add(var q.tiles[1].cells, 0)
+    q.tiles[1].cells.add(0)
     assert refused(q)
     assert refused(p, 6)
 
 test "V5 writer leaves out what doesn't fit"
     let p := readSpd("spd5/tiles_anims.spd")
     var q := p
-    q.tiles[0].name := toBytes(repeated("x", count: 33))
+    q.tiles[0].name := "x".repeated(count: 33).toBytes()
     q.tiles[1].name := [97, 98, 0, 99, 100]
     q.spriteAnims := resized(q.spriteAnims, 257, filler: Animation())
     var r := parseSpd(written(q)).value()
-    assert r.tiles[0].name = toBytes(repeated("x", count: 32))
-    assert r.tiles[1].name = toBytes("ab")
-    assert length(r.spriteAnims) = 256
+    assert r.tiles[0].name = "x".repeated(count: 32).toBytes()
+    assert r.tiles[1].name = "ab".toBytes()
+    assert r.spriteAnims.length() = 256
     q := p
     q.tileSystem := false
     r := parseSpd(written(q)).value()
-    assert length(r.tiles) = 0 and r.tileAnims = p.tileAnims
+    assert r.tiles.length() = 0 and r.tileAnims = p.tileAnims
     q := p
     q.tileWidth := 256
-    for i := 0 to length(q.tiles) - 1 do
+    for i := 0 to q.tiles.length() - 1 do
         q.tiles[i].cells := for j := 0 to 255 do if j = 255 then 7 else if j = 1 then 3 else 0
     r := parseSpd(written(q)).value()
-    assert r.tileWidth = 255 and length(r.tiles[0].cells) = 255 and r.tiles[0].cells[1] = 3
+    assert r.tileWidth = 255 and r.tiles[0].cells.length() = 255 and r.tiles[0].cells[1] = 3
 
 test "V5 writer says what it leaves out"
     let p := readSpd("spd5/tiles_anims.spd")
     var leftOut: List[String] := []
     _ := toSpd(p, 5, var leftOut)
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     var q := p
     q.tiles[1].name := [97, 98, 0, 99, 100]
     q.spriteAnims := resized(q.spriteAnims, 258, filler: Animation())
@@ -428,7 +428,7 @@ test "V5 writer says what it leaves out"
 function v5AsOlder(version: Integer): SpriteProject
     var q := readSpd("spd5/tiles_anims.spd")
     q.version := version
-    for i := 0 to length(q.tiles) - 1 do
+    for i := 0 to q.tiles.length() - 1 do
         q.tiles[i].tag := 0
         q.tiles[i].name := []
     return q
@@ -449,7 +449,7 @@ test "V5 to V4 and back"
     let q := parseSpd(toSpd(p, 4, var leftOut).value()).value()
     assert leftOut = ["the tags of 3 tiles (V4 has none)", "the names of 3 tiles (V4 has none)"]
     assert q.version = 4
-    assert length(q.tiles) = 3 and length(q.tiles[1].name) = 0 and q.tiles[1].tag = 0
+    assert q.tiles.length() = 3 and q.tiles[1].name.length() = 0 and q.tiles[1].tag = 0
     assert q.tiles[1].cells = p.tiles[1].cells
     assert q.spriteAnims = p.spriteAnims and q.tileAnims = p.tileAnims
     assert parseSpd(written(q, 5)).value().version = 5
@@ -482,7 +482,7 @@ test "V5 to V3 leaves out what it can't hold"
         "the overlay of 4 sprites (overlay distance 4; up to V3 overlay means the next sprite)",
     ]
     assert q.version = 3 and q.spriteOverlay = 1
-    assert length(q.tiles) = 3 and length(q.tiles[1].name) = 0
+    assert q.tiles.length() = 3 and q.tiles[1].name.length() = 0
     assert q.tiles[1].cells = p.tiles[1].cells
     for a in concat(q.spriteAnims, q.tileAnims) do
         assert hasBit(a.attributes, 7)
@@ -503,7 +503,7 @@ test "headerless colours and sprites"
     q.version := 0
     q.spriteAnims := []
     assert p = q
-    assert length(p.sprites) = 6 and hasOverlay(p.sprites[2])
+    assert p.sprites.length() = 6 and hasOverlay(p.sprites[2])
 
 test "headerless writing gives back the same bytes"
     assert written(readSpd("spd0/sprites.spd"), 0) = fileBytes("spd0/sprites.spd")
@@ -522,8 +522,8 @@ test "V5 to headerless"
         "the animations (the headerless format has none)",
         "the overlay of 4 sprites (overlay distance 4; up to V3 overlay means the next sprite)",
     ]
-    assert q.version = 0 and not q.tileSystem and length(q.spriteAnims) = 0
-    assert length(q.sprites) = length(p.sprites)
+    assert q.version = 0 and not q.tileSystem and q.spriteAnims.length() = 0
+    assert q.sprites.length() = p.sprites.length()
 
 test "headerless errors"
     let data := fileBytes("spd0/sprites.spd")
@@ -542,7 +542,7 @@ test "spr sprites and colours"
 
 test "without an .inf the colours are 0"
     let p := readSpr("spr/bare.spr")
-    assert length(p.sprites) = 2 and p.colours = [0, 0, 0]
+    assert p.sprites.length() = 2 and p.colours = [0, 0, 0]
 
 test "an .inf of another length is ignored"
     let data := fileBytes("spr/sprites.spr")
@@ -552,7 +552,7 @@ test "an .inf of another length is ignored"
 test "spr writing gives back the same bytes"
     var leftOut: List[String] := []
     let files := toSpr(readSpr("spr/sprites.spr"), var leftOut).value()
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     assert files.spr = fileBytes("spr/sprites.spr")
     assert files.inf = fileBytes("spr/sprites.spr.inf")
 
@@ -566,18 +566,18 @@ test "Sprite Painter 1.2: a colour byte per sprite in the .inf"
     assert r.sprites[0].attributes = $87 and r.sprites[1].attributes = $02
     assert r.colours = [1, 2, 3]
     { 63 bytes per sprite without an .inf }
-    assert length(parseSpr(first(data, 126)).value().sprites) = 2
+    assert parseSpr(first(data, 126)).value().sprites.length() = 2
     var leftOut: List[String] := []
     let files := toSprPainter(p, var leftOut).value()
     assert files.spr = data and files.inf = fileBytes("spr/painter.spr.inf")
-    assert length(toSprPainter(q, var leftOut).value().inf) = 6 + 3
+    assert toSprPainter(q, var leftOut).value().inf.length() = 6 + 3
 
 test "V5 to .spr"
     var leftOut: List[String] := []
     let p := readSpd("spd5/tiles_anims.spd")
     let files := toSpr(p, var leftOut).value()
     assert leftOut[0] = "the tiles (a .spr has none)"
-    assert length(files.spr) = 64 * length(p.sprites) and length(files.inf) = 3
+    assert files.spr.length() = 64 * p.sprites.length() and files.inf.length() = 3
 
 test "spr errors"
     assert parseSpr([]) is Err(_)

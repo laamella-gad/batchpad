@@ -21,7 +21,7 @@ export function located(r: FileReader, message: String): String
     return "{message} at offset {r.pos}"
 
 export function readU8(var r: FileReader): Result[Byte, String]
-    if r.pos >= length(r.data) then
+    if r.pos >= r.data.length() then
         return Err(located(r, "unexpected end of file"))
     let b := r.data[r.pos]
     inc(var r.pos)
@@ -35,8 +35,8 @@ export function readU16(var r: FileReader): Result[UInt16, String]
 { Moves over `count` bytes and gives the position of the first. }
 function taken(var r: FileReader, count: Integer): Result[Integer, String]
     let start := r.pos
-    if count > length(r.data) - start then
-        r.pos := length(r.data)
+    if count > r.data.length() - start then
+        r.pos := r.data.length()
         return Err(located(r, "unexpected end of file"))
     inc(var r.pos, count)
     return Ok(start)
@@ -59,19 +59,19 @@ export function readZString(var r: FileReader): Result[List[Byte], String]
         let b := try readU8(var r)
         if b = 0 then
             return Ok(text)
-        add(var text, b)
+        text.add(b)
 
 export procedure writeU8(var w: FileWriter, b: Byte)
-    add(var w.data, b)
+    w.data.add(b)
 
 { The low 16 bits of `n`. }
 export procedure writeU16(var w: FileWriter, n: Integer)
-    add(var w.data, Byte(n and $FF))
-    add(var w.data, Byte((n shr 8) and $FF))
+    w.data.add(Byte(n and $FF))
+    w.data.add(Byte((n shr 8) and $FF))
 
 export procedure writeU8s(var w: FileWriter, data: List[Byte])
     for b in data do
-        add(var w.data, b)
+        w.data.add(b)
 
 export procedure writeU16s(var w: FileWriter, words: List[UInt16])
     for word in words do
@@ -84,7 +84,7 @@ export procedure writeZString(var w: FileWriter, text: List[Byte])
 { `counted(3, "tiles")` is "3 tiles", `counted(1, "tiles")` is "1 tile". }
 export function counted(n: Integer, things: String): String
     if n = 1 then
-        return "1 {slice(things, 0, byteLength(things) - 1)}"
+        return "1 {things.slice(0, things.byteLength() - 1)}"
     return "{n} {things}"
 
 test "words are little-endian"
@@ -100,7 +100,7 @@ test "reading past the end says where"
 
 test "0-terminated strings"
     var w := FileWriter()
-    writeZString(var w, toBytes("ab"))
+    writeZString(var w, "ab".toBytes())
     assert w.data = [97, 98, 0]
     var r := FileReader(data: w.data)
     assert readZString(var r).value() = [97, 98]

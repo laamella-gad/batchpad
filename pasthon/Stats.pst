@@ -18,7 +18,7 @@ type
 
 { Counts the use of `c` in `counts`, or in `missing` when there is no such number. }
 procedure use(var counts: List[Integer], var missing: Integer, c: UInt16)
-    if Integer(c) < length(counts) then
+    if Integer(c) < counts.length() then
         inc(var counts[Integer(c)])
     else
         inc(var missing)
@@ -35,7 +35,7 @@ function usage(p: Project): Usage
     for v in p.map do
         if not p.tileSystem then
             use(var u.inMap, var u.missingChars, v)
-        else if Integer(v) >= length(p.tiles) then
+        else if Integer(v) >= p.tiles.length() then
             inc(var u.missingTiles)
         else
             inc(var u.tileInMap[Integer(v)])
@@ -46,23 +46,23 @@ function usage(p: Project): Usage
 function charLines(p: Project, source: String): List[String]
     let u := usage(p)
     var unused := 0
-    for i := 0 to length(p.chars) - 1 do
+    for i := 0 to p.chars.length() - 1 do
         if u.inTiles[i] = 0 and u.inMap[i] = 0 then
             inc(var unused)
-    var text := ["Char usage{source}", "{length(p.chars)} chars, {unused} not used"]
+    var text := ["Char usage{source}", "{p.chars.length()} chars, {unused} not used"]
     if p.tileSystem then
-        add(var text, "{length(p.tiles)} tiles of {p.tileWidth} x {p.tileHeight} chars")
+        text.add("{p.tiles.length()} tiles of {p.tileWidth} x {p.tileHeight} chars")
     let things := if p.tileSystem then "tiles" else "chars"
     let cells := p.mapWidth * p.mapHeight
-    add(var text, "map {p.mapWidth} x {p.mapHeight} {things}, {cells} cells")
-    add(var text, "")
-    add(var text, if p.tileSystem then "char  in tiles  in map" else "char  in map")
-    for i := 0 to length(p.chars) - 1 do
+    text.add("map {p.mapWidth} x {p.mapHeight} {things}, {cells} cells")
+    text.add("")
+    text.add(if p.tileSystem then "char  in tiles  in map" else "char  in map")
+    for i := 0 to p.chars.length() - 1 do
         let inTiles := if p.tileSystem then "{u.inTiles[i]:10}" else ""
-        add(var text, "{i:4}{inTiles}{u.inMap[i]:8}")
+        text.add("{i:4}{inTiles}{u.inMap[i]:8}")
     if u.missingChars > 0 then
-        add(var text, "")
-        add(var text, "{u.missingChars} cells use a char the project doesn't have")
+        text.add("")
+        text.add("{u.missingChars} cells use a char the project doesn't have")
     return concat(text, missingTileLines(u))
 
 function missingTileLines(u: Usage): List[String]
@@ -72,18 +72,18 @@ function missingTileLines(u: Usage): List[String]
 
 function tileLines(p: Project, source: String): List[String]
     let u := usage(p)
-    let unused := length(for n in u.tileInMap do if n = 0 then n)
-    let named := any(iter(p.tiles), t => length(t.name) > 0)
+    let unused := (for n in u.tileInMap do if n = 0 then n).length()
+    let named := p.tiles.any(t => t.name.length() > 0)
     let cells := p.mapWidth * p.mapHeight
     var text := [
         "Tile usage{source}",
-        "{length(p.tiles)} tiles, {unused} not in the map",
+        "{p.tiles.length()} tiles, {unused} not in the map",
         "map {p.mapWidth} x {p.mapHeight} tiles, {cells} cells",
         "",
         "tile  in map{if named then "  name" else ""}",
     ]
-    for i := 0 to length(p.tiles) - 1 do
-        add(var text, "{i:4}{u.tileInMap[i]:8}")
+    for i := 0 to p.tiles.length() - 1 do
+        text.add("{i:4}{u.tileInMap[i]:8}")
     return concat(text, missingTileLines(u))
 
 { The bytes of the statistics of `what`: `chars` or `tiles`. They hold the tile names as
@@ -101,12 +101,12 @@ export function statsText(
         return Err("no statistics of {what} (chars, tiles)")
     let text := if what = "chars" then charLines(p, named) else tileLines(p, named)
     var data: List[Byte] := []
-    for i := 0 to length(text) - 1 do
-        append(var data, toBytes(text[i]))
+    for i := 0 to text.length() - 1 do
+        data.append(text[i].toBytes())
         { The table of tiles starts at line 5. }
-        if what = "tiles" and i >= 5 and i - 5 < length(p.tiles) then
-            if length(p.tiles[i - 5].name) > 0 then
-                append(var data, toBytes("  "))
-                append(var data, p.tiles[i - 5].name)
-        append(var data, toBytes(if crlf then "\r\n" else "\n"))
+        if what = "tiles" and i >= 5 and i - 5 < p.tiles.length() then
+            if p.tiles[i - 5].name.length() > 0 then
+                data.append("  ".toBytes())
+                data.append(p.tiles[i - 5].name)
+        data.append((if crlf then "\r\n" else "\n").toBytes())
     return Ok(data)

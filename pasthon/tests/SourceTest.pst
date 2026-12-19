@@ -18,7 +18,7 @@ function asmOf(l: SourceListing, d: Dialect, o: SourceOptions): String
     return ofBytes(toAsm(l, d, "", o).value())
 
 function has(text, piece: String): Boolean
-    return find(text, part: piece) is Some(_)
+    return text.find(part: piece) is Some(_)
 
 test "asm: the tags of the tiles in every dialect"
     let o := SourceOptions(parts: ["tile-tags"], prefix: "p_")
@@ -94,6 +94,6 @@ test "sprites: a label per image, lists per animation"
     let o := SourceOptions()
     let text := asmOf(listing(p, o).value(), Dialect.Tass64, o)
     assert has(text, "\nspriteset_data\nsprite_image_0\n.byte $")
-    assert has(text, "\nsprite_count = {length(p.sprites)}\n")
+    assert has(text, "\nsprite_count = {p.sprites.length()}\n")
     for name in ["from", "to", "timereload", "attrib"] do
         assert has(text, "\nsprite_anims_{name}\n.byte $"), name

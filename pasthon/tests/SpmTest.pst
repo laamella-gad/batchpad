@@ -22,7 +22,7 @@ function json(data: List[Byte]): JsonValue
     return parse(ofBytes(data)).value()
 
 function refused(text: String): Boolean
-    return parseSpm(toBytes(text)) is Err(_)
+    return parseSpm(text.toBytes()) is Err(_)
 
 test "reads what the SPD V5 file holds"
     let spd5 := spd("sprites")
@@ -34,7 +34,7 @@ test "reads what the SPD V5 file holds"
 
 test "older Spritemates' pen names"
     let p := spm("legacy")
-    assert p.sprites = collect(take(iter(spd("sprites").sprites), 2))
+    assert p.sprites = spd("sprites").sprites.take(2).collect()
     assert p.colours = [6, 10, 3]
 
 test "writes the file we made"
@@ -48,14 +48,14 @@ test "multicolour pens map to the SPD bit pairs"
     let j := json(spmBytes(p))
     let row := member(member(j, "sprites").items()[0], "pixels").items()[0].items()
     assert (for k := 0 to 7 do integerOf(row[k]).value()) = [0, 0, 2, 2, 1, 1, 3, 3]
-    assert length(spm("sprites").sprites) = 6
+    assert spm("sprites").sprites.length() = 6
     assert parseSpm(spmBytes(p)).value().sprites = p.sprites
 
 test "what Spritemate can't hold is left out"
     var leftOut: List[String] := []
     _ := toSpm(spd("tiles_anims"), var leftOut)
-    assert length(leftOut) = 2
-    assert find(leftOut[0], part: "tile") is Some(_)
+    assert leftOut.length() = 2
+    assert leftOut[0].find(part: "tile") is Some(_)
 
 test "broken files"
     assert refused("not json")

@@ -17,10 +17,10 @@ function storedLength(data: List[Byte]): Integer
 
 { A Tilemedo project starts with its own length, and has a mode of 0 or 1. }
 export function isTmd(data: List[Byte]): Boolean
-    return length(data) >= 18 and storedLength(data) = length(data) and data[4] <= 1
+    return data.length() >= 18 and storedLength(data) = data.length() and data[4] <= 1
 
 export function parseTmd(data: List[Byte]): Result[Project, String]
-    let size := length(data)
+    let size := data.length()
     if size < 8 then
         return Err("not a Tilemedo project: too short")
     let stored := storedLength(data)
@@ -43,12 +43,12 @@ export function parseTmd(data: List[Byte]): Result[Project, String]
     let tileCount := Integer(try readU16(var r))
     for i := 1 to tileCount do
         let cells := try readU8s(var r, p.tileWidth * p.tileHeight)
-        add(var p.tiles, Tile(cells: for c in cells do UInt16(c)))
+        p.tiles.add(Tile(cells: for c in cells do UInt16(c)))
     p := try readMapSize(var r, p)
     let cells := try readU8s(var r, p.mapWidth * p.mapHeight)
     p.map := for c in cells do UInt16(c)
     let left := size - r.pos
-    let cellCount := length(p.map)
+    let cellCount := p.map.length()
     if left >= cellCount and cellCount > 0 then
         p.triggers := try readU8s(var r, cellCount)
     else if left > 0 then
@@ -64,9 +64,9 @@ function problem(p: Project): Option[String]
         )
     if isBitmap(p) then
         return Some("Tilemedo has no bitmap modes")
-    if length(p.chars) = 0 then
+    if p.chars.length() = 0 then
         return Some("no chars")
-    if not p.tileSystem or length(p.tiles) = 0 then
+    if not p.tileSystem or p.tiles.length() = 0 then
         return Some("Tilemedo needs tiles; this project has a char map")
     if badTileSize(p) is Some(message) then
         return Some(message)
@@ -75,28 +75,28 @@ function problem(p: Project): Option[String]
 { The lines for what Tilemedo has no room for, whatever the numbers used. }
 procedure leaveOutExtras(p: Project, var leftOut: List[String])
     if p.displayMode = DisplayMode.EcmText then
-        add(var leftOut, "extended colour mode (written as hires text)")
-    if length(p.chars) > 256 then
-        add(var leftOut, "{counted(length(p.chars) - 256, "chars")} past 256")
-    if length(p.tiles) > 256 then
-        add(var leftOut, "{counted(length(p.tiles) - 256, "tiles")} past 256")
-    let materials := length(for c in p.chars do if c.material <> 0 then 1)
-    let tags := length(for t in p.tiles do if t.tag <> 0 then 1)
-    let names := length(for t in p.tiles do if length(t.name) > 0 then 1)
+        leftOut.add("extended colour mode (written as hires text)")
+    if p.chars.length() > 256 then
+        leftOut.add("{counted(p.chars.length() - 256, "chars")} past 256")
+    if p.tiles.length() > 256 then
+        leftOut.add("{counted(p.tiles.length() - 256, "tiles")} past 256")
+    let materials := (for c in p.chars do if c.material <> 0 then 1).length()
+    let tags := (for t in p.tiles do if t.tag <> 0 then 1).length()
+    let names := (for t in p.tiles do if t.name.length() > 0 then 1).length()
     if materials > 0 then
-        add(var leftOut, "materials of {counted(materials, "chars")}")
+        leftOut.add("materials of {counted(materials, "chars")}")
     if tags > 0 then
-        add(var leftOut, "tags of {counted(tags, "tiles")}")
+        leftOut.add("tags of {counted(tags, "tiles")}")
     if names > 0 then
-        add(var leftOut, "names of {counted(names, "tiles")}")
+        leftOut.add("names of {counted(names, "tiles")}")
     if p.keyMap <> 0 then
-        add(var leftOut, "key map {p.keyMap}")
+        leftOut.add("key map {p.keyMap}")
     leaveOutScreen(p, var leftOut)
     if hasBit(p.flexiGrid.settings, 7) then
-        add(var leftOut, "the flexi-grid")
-    let triggers := length(p.triggers)
-    if triggers <> 0 and triggers <> length(p.map) then
-        add(var leftOut, "the trigger map ({triggers} cells, the map has {length(p.map)})")
+        leftOut.add("the flexi-grid")
+    let triggers := p.triggers.length()
+    if triggers <> 0 and triggers <> p.map.length() then
+        leftOut.add("the trigger map ({triggers} cells, the map has {p.map.length()})")
 
 { A colour for each of the first `charCount` chars. A char used in tiles of different
   colours keeps the colour of the first. }
@@ -108,7 +108,7 @@ function charColours(p: Project, charCount: Integer, var leftOut: List[String]):
     var colours: List[Byte] := for i := 1 to charCount do 0
     var seen := for i := 1 to charCount do false
     var clash := 0
-    for i := 0 to min(length(p.tiles), 256) - 1 do
+    for i := 0 to min(p.tiles.length(), 256) - 1 do
         let colour := p.tiles[i].colours[0]
         for c in p.tiles[i].cells do
             let n := Integer(c)
@@ -121,7 +121,7 @@ function charColours(p: Project, charCount: Integer, var leftOut: List[String]):
                 inc(var clash)
     if clash > 0 then
         let count := counted(clash, "tile colours")
-        add(var leftOut, "{count} of chars used in tiles of another colour")
+        leftOut.add("{count} of chars used in tiles of another colour")
     return colours
 
 { Writes `cells`, those of `limit` and above as 0. Gives how many those are. }
@@ -144,8 +144,8 @@ export function toTmd(p: Project, var leftOut: List[String]): Result[List[Byte],
     if problem(p) is Some(message) then
         return Err(message)
     leaveOutExtras(p, var leftOut)
-    let charCount := min(length(p.chars), 256)
-    let tileCount := min(length(p.tiles), 256)
+    let charCount := min(p.chars.length(), 256)
+    let tileCount := min(p.tiles.length(), 256)
     let colours := charColours(p, charCount, var leftOut)
     var w := FileWriter(data: [0, 0, 0, 0])
     writeU8(var w, if p.displayMode = DisplayMode.MulticolourText then 0 else 1)
@@ -168,13 +168,13 @@ export function toTmd(p: Project, var leftOut: List[String]): Result[List[Byte],
     let lostMap := writeLowCells(var w, p.map, tileCount)
     if lostCells > 0 then
         let cells := counted(lostCells, "tile cells")
-        add(var leftOut, "{cells} using chars past 256 (now char 0)")
+        leftOut.add("{cells} using chars past 256 (now char 0)")
     if lostMap > 0 then
         let cells := counted(lostMap, "map cells")
-        add(var leftOut, "{cells} using tiles past 256 (now tile 0)")
-    if length(p.triggers) = length(p.map) then
+        leftOut.add("{cells} using tiles past 256 (now tile 0)")
+    if p.triggers.length() = p.map.length() then
         writeU8s(var w, p.triggers)
-    let size := length(w.data)
+    let size := w.data.length()
     for i := 0 to 3 do
         w.data[i] := Byte((size shr (8 * i)) and $FF)
     return Ok(w.data)

@@ -37,14 +37,14 @@ procedure appendRow(
     for x := 0 to p.width - 1 do
         let c := p.pixels[y * p.width + x] and mask
         for i := 1 to scale do
-            add(var data, c)
+            data.add(c)
 
 { -------------------------------------------------------------------------- PNG }
 
 function chunk(kind: String, data: List[Byte]): List[Byte]
-    let body := concat(toBytes(kind), data)
+    let body := concat(kind.toBytes(), data)
     let sum := highFirst(Integer(crc32(body)), count: 4)
-    return concat(concat(highFirst(length(data), count: 4), body), sum)
+    return concat(concat(highFirst(data.length(), count: 4), body), sum)
 
 { A zlib stream of stored (uncompressed) blocks. }
 function zlibStored(data: List[Byte]): List[Byte]
@@ -52,15 +52,15 @@ function zlibStored(data: List[Byte]): List[Byte]
     var at := 0
     var isLast := false
     while not isLast do
-        let size := min($FFFF, length(data) - at)
-        isLast := at + size >= length(data)
-        add(var stream, Byte(if isLast then 1 else 0))
-        append(var stream, lowFirst(size, count: 2))
-        append(var stream, lowFirst(size xor $FFFF, count: 2))
+        let size := min($FFFF, data.length() - at)
+        isLast := at + size >= data.length()
+        stream.add(Byte(if isLast then 1 else 0))
+        stream.append(lowFirst(size, count: 2))
+        stream.append(lowFirst(size xor $FFFF, count: 2))
         for i := at to at + size - 1 do
-            add(var stream, data[i])
+            stream.add(data[i])
         inc(var at, size)
-    append(var stream, highFirst(Integer(adler32(data)), count: 4))
+    stream.append(highFirst(Integer(adler32(data)), count: 4))
     return stream
 
 { An 8 bit indexed PNG, each pixel `scale` times as wide and high. }
@@ -68,19 +68,19 @@ export function toPng(p: Picture, palette: Palette, scale: Integer := 1): List[B
     var rows: List[Byte] := []
     for y := 0 to p.height - 1 do
         for i := 1 to scale do
-            add(var rows, 0)
-            appendRow(var rows, p, y, scale: scale, colourCount: length(palette))
+            rows.add(0)
+            appendRow(var rows, p, y, scale: scale, colourCount: palette.length())
     var header := highFirst(p.width * scale, count: 4)
-    append(var header, highFirst(p.height * scale, count: 4))
-    append(var header, [8, 3, 0, 0, 0])
+    header.append(highFirst(p.height * scale, count: 4))
+    header.append([8, 3, 0, 0, 0])
     var colours: List[Byte] := []
     for c in palette do
-        append(var colours, highFirst(c, count: 3))
+        colours.append(highFirst(c, count: 3))
     var png: List[Byte] := [$89, $50, $4E, $47, $0D, $0A, $1A, $0A]
-    append(var png, chunk("IHDR", header))
-    append(var png, chunk("PLTE", colours))
-    append(var png, chunk("IDAT", zlibStored(rows)))
-    append(var png, chunk("IEND", []))
+    png.append(chunk("IHDR", header))
+    png.append(chunk("PLTE", colours))
+    png.append(chunk("IDAT", zlibStored(rows)))
+    png.append(chunk("IEND", []))
     return png
 
 { -------------------------------------------------------------------------- BMP }
@@ -92,20 +92,20 @@ export function toBmp(p: Picture, palette: Palette, scale: Integer := 1): List[B
     let height := p.height * scale
     let padding := (4 - width mod 4) mod 4
     let size := (width + padding) * height
-    let offset := 14 + 40 + 4 * length(palette)
-    var bmp := toBytes("BM")
+    let offset := 14 + 40 + 4 * palette.length()
+    var bmp := "BM".toBytes()
     for n in [offset + size, 0, offset, 40, width, height] do
-        append(var bmp, lowFirst(n, count: 4))
-    append(var bmp, [1, 0, 8, 0])
-    for n in [0, size, 2835, 2835, length(palette), 0] do
-        append(var bmp, lowFirst(n, count: 4))
+        bmp.append(lowFirst(n, count: 4))
+    bmp.append([1, 0, 8, 0])
+    for n in [0, size, 2835, 2835, palette.length(), 0] do
+        bmp.append(lowFirst(n, count: 4))
     for c in palette do
-        append(var bmp, lowFirst(c, count: 4))
+        bmp.append(lowFirst(c, count: 4))
     for y := p.height - 1 downto 0 do
         for i := 1 to scale do
-            appendRow(var bmp, p, y, scale: scale, colourCount: length(palette))
+            appendRow(var bmp, p, y, scale: scale, colourCount: palette.length())
             for j := 1 to padding do
-                add(var bmp, 0)
+                bmp.add(0)
     return bmp
 
 { -------------------------------------------------------------------------- GIF }
@@ -124,7 +124,7 @@ procedure put(var w: BitWriter, code: Integer, size: Integer)
     w.bits := w.bits or (code shl w.count)
     inc(var w.count, size)
     while w.count >= 8 do
-        add(var w.data, Byte(w.bits and $FF))
+        w.data.add(Byte(w.bits and $FF))
         w.bits := w.bits shr 8
         dec(var w.count, 8)
 
@@ -141,7 +141,7 @@ function lzw(pixels: List[Byte]): List[Byte]
             prefix := Integer(p)
             continue
         let key := prefix * 16 + Integer(p)
-        if get(codes, key) is Some(code) then
+        if codes.get(key) is Some(code) then
             prefix := code
             continue
         put(var w, prefix, size: size)
@@ -160,16 +160,16 @@ function lzw(pixels: List[Byte]): List[Byte]
         put(var w, prefix, size: size)
     put(var w, EndCode, size: size)
     if w.count > 0 then
-        add(var w.data, Byte(w.bits and $FF))
+        w.data.add(Byte(w.bits and $FF))
     var blocks: List[Byte] := []
     var at := 0
-    while at < length(w.data) do
-        let count := min(255, length(w.data) - at)
-        add(var blocks, Byte(count))
+    while at < w.data.length() do
+        let count := min(255, w.data.length() - at)
+        blocks.add(Byte(count))
         for i := at to at + count - 1 do
-            add(var blocks, w.data[i])
+            blocks.add(w.data[i])
         inc(var at, count)
-    add(var blocks, 0)
+    blocks.add(0)
     return blocks
 
 { An animated GIF that plays the `frames`, at least one and all of one size, `delay`
@@ -182,25 +182,25 @@ export function toGif(
 ): List[Byte]
     let width := lowFirst(frames[0].width * scale, count: 2)
     let size := concat(width, lowFirst(frames[0].height * scale, count: 2))
-    var gif := toBytes("GIF89a")
-    append(var gif, size)
+    var gif := "GIF89a".toBytes()
+    gif.append(size)
     { A 16 colour global table. }
-    append(var gif, [$F3, 0, 0])
+    gif.append([$F3, 0, 0])
     for c in palette do
-        append(var gif, highFirst(c, count: 3))
-    append(var gif, [$21, $FF, $0B])
-    append(var gif, toBytes("NETSCAPE2.0"))
-    append(var gif, [3, 1, 0, 0, 0])
+        gif.append(highFirst(c, count: 3))
+    gif.append([$21, $FF, $0B])
+    gif.append("NETSCAPE2.0".toBytes())
+    gif.append([3, 1, 0, 0, 0])
     for f in frames do
-        append(var gif, [$21, $F9, 4, 0])
-        append(var gif, lowFirst(delay, count: 2))
-        append(var gif, [0, 0, $2C, 0, 0, 0, 0])
-        append(var gif, size)
-        append(var gif, [0, 4])
+        gif.append([$21, $F9, 4, 0])
+        gif.append(lowFirst(delay, count: 2))
+        gif.append([0, 0, $2C, 0, 0, 0, 0])
+        gif.append(size)
+        gif.append([0, 4])
         var pixels: List[Byte] := []
         for y := 0 to f.height - 1 do
             for i := 1 to scale do
                 appendRow(var pixels, f, y, scale: scale, colourCount: 16)
-        append(var gif, lzw(pixels))
-    append(var gif, toBytes(";"))
+        gif.append(lzw(pixels))
+    gif.append(";".toBytes())
     return gif

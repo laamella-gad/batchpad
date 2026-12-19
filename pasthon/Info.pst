@@ -8,7 +8,7 @@ function byteList[I: Iterator[Byte]](it: I): JsonValue
     return JsonArray(for b in it do number(Integer(b)))
 
 procedure put(var j: List[Member], key: String, value: JsonValue)
-    add(var j, Member(key: key, value: value))
+    j.add(Member(key: key, value: value))
 
 { What a project holds, in the order it is printed. }
 export function projectInfo(p: Project): JsonValue
@@ -17,19 +17,19 @@ export function projectInfo(p: Project): JsonValue
     put(var j, "version", number(p.version))
     put(var j, "mode", JsonString(ModeNames[Integer(p.displayMode)]))
     put(var j, "colouring", JsonString(ColouringNames[Integer(p.colouring)]))
-    put(var j, "chipColours", byteList(iter(p.chipColours)))
-    put(var j, "colours", byteList(iter(p.colours)))
-    put(var j, "chars", number(length(p.chars)))
+    put(var j, "chipColours", byteList(p.chipColours.iter()))
+    put(var j, "colours", byteList(p.colours.iter()))
+    put(var j, "chars", number(p.chars.length()))
     put(var j, "tileSystem", JsonBoolean(p.tileSystem))
     put(var j, "mapWidth", number(p.mapWidth))
     put(var j, "mapHeight", number(p.mapHeight))
     if p.tileSystem then
-        put(var j, "tiles", number(length(p.tiles)))
+        put(var j, "tiles", number(p.tiles.length()))
         put(var j, "tileWidth", number(p.tileWidth))
         put(var j, "tileHeight", number(p.tileHeight))
-    if length(p.triggers) > 0 then
+    if p.triggers.length() > 0 then
         put(var j, "triggerMap", JsonBoolean(true))
-    if length(p.cellColours) > 0 then
+    if p.cellColours.length() > 0 then
         put(var j, "cellColours", JsonBoolean(true))
     if p.screen.romChars <> "" then
         put(var j, "romCharset", JsonString(p.screen.romChars))
@@ -52,15 +52,15 @@ export function projectInfo(p: SpriteProject): JsonValue
     var j: List[Member] := []
     put(var j, "format", JsonString("spd"))
     put(var j, "version", number(p.version))
-    put(var j, "colours", byteList(iter(p.colours)))
-    put(var j, "sprites", number(length(p.sprites)))
+    put(var j, "colours", byteList(p.colours.iter()))
+    put(var j, "sprites", number(p.sprites.length()))
     put(var j, "tileSystem", JsonBoolean(p.tileSystem))
     put(var j, "spriteOverlay", number(Integer(p.spriteOverlay)))
     put(var j, "tileOverlay", number(Integer(p.tileOverlay)))
-    put(var j, "spriteAnims", number(length(p.spriteAnims)))
-    put(var j, "tileAnims", number(length(p.tileAnims)))
+    put(var j, "spriteAnims", number(p.spriteAnims.length()))
+    put(var j, "tileAnims", number(p.tileAnims.length()))
     if p.tileSystem then
-        put(var j, "tiles", number(length(p.tiles)))
+        put(var j, "tiles", number(p.tiles.length()))
         put(var j, "tileWidth", number(p.tileWidth))
         put(var j, "tileHeight", number(p.tileHeight))
     return JsonObject(j)
@@ -86,8 +86,8 @@ export function projectInfo(m: TiledMap): JsonValue
             ObjectLayer(o):
                 put(var j, "name", JsonString(o.name))
                 put(var j, "kind", JsonString("objects"))
-                put(var j, "objects", number(length(o.objects)))
-        add(var layers, JsonObject(j))
+                put(var j, "objects", number(o.objects.length()))
+        layers.add(JsonObject(j))
     var tilesets: List[JsonValue] := []
     for t in m.tilesets do
         var j: List[Member] := []
@@ -96,7 +96,7 @@ export function projectInfo(m: TiledMap): JsonValue
         put(var j, "tiles", number(t.tileCount))
         put(var j, "image", JsonString(t.image))
         put(var j, "external", JsonString(t.source))
-        add(var tilesets, JsonObject(j))
+        tilesets.add(JsonObject(j))
     var j: List[Member] := []
     put(var j, "format", JsonString("tiled"))
     put(var j, "version", JsonString(m.version))
@@ -109,7 +109,7 @@ export function projectInfo(m: TiledMap): JsonValue
     put(var j, "layers", JsonArray(layers))
     put(var j, "emptyCells", number(empty))
     put(var j, "flippedCells", JsonBoolean(isFlipped))
-    if length(m.skipped) > 0 then
+    if m.skipped.length() > 0 then
         put(var j, "skipped", JsonArray(for s in m.skipped do JsonString(s)))
     return JsonObject(j)
 
@@ -118,23 +118,23 @@ export function infoText(info: JsonValue): String
     var text: List[String] := []
     if info is JsonObject(members) then
         for m in members do
-            let value := if m.value is JsonString(s) then s else toString(m.value)
-            add(var text, "{m.key}: {value}\n")
-    return join(text)
+            let value := if m.value is JsonString(s) then s else m.value.toString()
+            text.add("{m.key}: {value}\n")
+    return text.join()
 
 { `j` as JSON with a line per value. }
 export function prettyJson(j: JsonValue, indent: String := ""): String
     let deeper := "{indent}  "
     case j of
         JsonArray(items):
-            if length(items) = 0 then
+            if items.length() = 0 then
                 return "[]"
             let lines := for item in items do "{deeper}{prettyJson(item, deeper)}"
-            return "[\n{join(lines, separator: ",\n")}\n{indent}]"
+            return "[\n{lines.join(separator: ",\n")}\n{indent}]"
         JsonObject(members):
-            if length(members) = 0 then
+            if members.length() = 0 then
                 return "\{}"
-            let lines := (for m in members do "{deeper}{quote(m.key)}: {prettyJson(m.value, deeper)}")
-            return "\{\n{join(lines, separator: ",\n")}\n{indent}}"
+            let lines := (for m in members do "{deeper}{m.key.quote()}: {prettyJson(m.value, deeper)}")
+            return "\{\n{lines.join(separator: ",\n")}\n{indent}}"
         else:
-            return toString(j)
+            return j.toString()

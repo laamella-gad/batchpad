@@ -55,7 +55,7 @@ export function distance(a, b: Rgb): Integer
 { The number of the colour of `palette` closest to `colour`, the first of equals. }
 export function nearest(colour: Rgb, palette: Palette): Integer
     var best := 0
-    for i := 1 to length(palette) - 1 do
+    for i := 1 to palette.length() - 1 do
         if distance(colour, palette[i]) < distance(colour, palette[best]) then
             best := i
     return best
@@ -78,20 +78,20 @@ export function nearestLuma(c: Byte): Byte
   (`#6f4f25 "Brown"`). Blank lines and lines starting with `;` or `//` are skipped. }
 export function parsePalette(text: String): Result[Palette, String]
     var palette: Palette := []
-    for raw in split(replace(text, target: "\r", replacement: "\n"), separator: "\n") do
-        let line := trim(raw)
-        if line = "" or startsWith(line, prefix: ";") or startsWith(line, prefix: "//") then
+    for raw in text.replace(target: "\r", replacement: "\n").split(separator: "\n") do
+        let line := raw.trim()
+        if line = "" or line.startsWith(prefix: ";") or line.startsWith(prefix: "//") then
             continue
-        let hex := split(replace(line, target: "\t", replacement: " "), separator: " ")[0]
-        if length(palette) = 16 then
+        let hex := line.replace(target: "\t", replacement: " ").split(separator: " ")[0]
+        if palette.length() = 16 then
             return Err("a palette has 16 colours, found more")
-        let digits := slice(hex, min(1, byteLength(hex)), byteLength(hex))
-        let valid := startsWith(hex, prefix: "#") and byteLength(hex) = 7
-        if not valid or not all(toChars(digits), c => isHexDigit(c)) then
-            return Err("colour {length(palette)}: expected #RRGGBB, found {hex}")
-        add(var palette, parseInteger(digits, base: 16).value())
-    if length(palette) <> 16 then
-        return Err("a palette has 16 colours, found {length(palette)}")
+        let digits := hex.slice(min(1, hex.byteLength()), hex.byteLength())
+        let valid := hex.startsWith(prefix: "#") and hex.byteLength() = 7
+        if not valid or not digits.all(c => c.isHexDigit()) then
+            return Err("colour {palette.length()}: expected #RRGGBB, found {hex}")
+        palette.add(parseInteger(digits, base: 16).value())
+    if palette.length() <> 16 then
+        return Err("a palette has 16 colours, found {palette.length()}")
     return Ok(palette)
 
 export function readPalette(path: String): Result[Palette, String]

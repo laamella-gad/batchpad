@@ -17,17 +17,17 @@ function colourValue(name: String, value: String, last: Integer): Result[Byte, S
 
 { The place of `value` in `names`. }
 function pick(name: String, value: String, names: List[String]): Result[Integer, String]
-    for i := 0 to length(names) - 1 do
+    for i := 0 to names.length() - 1 do
         if names[i] = value then
             return Ok(i)
-    return Err("{name} must be one of {join(names, separator: ", ")}, not {value}")
+    return Err("{name} must be one of {names.join(separator: ", ")}, not {value}")
 
 function withFlexiGrid(p: Project, value: String): Result[Project, String]
     if value = "off" then
         p.flexiGrid.settings := p.flexiGrid.settings and $7F
         return Ok(p)
-    let sizes := for part in split(value, separator: ",") do parseInteger(part).getOr(0)
-    if length(sizes) <> 2 or any(iter(sizes), n => n < 1 or n > 256) then
+    let sizes := for part in value.split(separator: ",") do parseInteger(part).getOr(0)
+    if sizes.length() <> 2 or sizes.any(n => n < 1 or n > 256) then
         return Err("flexi-grid must be W,H (1-256 each) or off, not {value}")
     p.flexiGrid.width := UInt16(sizes[0])
     p.flexiGrid.height := UInt16(sizes[1])
@@ -108,10 +108,10 @@ type
         export value: String
 
 export function parseSetting(s: String): Result[Setting, String]
-    let at := getOr(find(s, part: "="), default: 0)
+    let at := s.find(part: "=").getOr(default: 0)
     if at < 1 then
         return Err("--set needs name=value, not {s}")
-    return Ok(Setting(name: slice(s, 0, at), value: slice(s, at + 1, byteLength(s))))
+    return Ok(Setting(name: s.slice(0, at), value: s.slice(at + 1, s.byteLength())))
 
 { `p` with all of `settings` changed, each `name=value`. }
 export function withSettings(p: Project, settings: List[String]): Result[Project, String]
@@ -147,7 +147,7 @@ export function withSetting(m: TiledMap, name: String, value: String): Result[Ti
                 return Err("object-units must be tiles or pixels, not {value}")
             m.objectPixels := value = "pixels"
         "object-fields":
-            let fields := for f in split(value, separator: ",") do trim(f)
+            let fields := for f in value.split(separator: ",") do f.trim()
             m.objectFields := for f in fields do if f <> "" then f
         else:
             return Err("unknown Tiled setting: {name}")

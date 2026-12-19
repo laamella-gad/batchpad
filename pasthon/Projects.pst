@@ -39,28 +39,28 @@ function firstByte(data: List[Byte]): Byte
 
 { Whether `data`, from a file called `name` (in lower case), is a Tiled map. }
 function isTiled(name: String, data: List[Byte]): Boolean
-    if endsWith(name, suffix: ".tmx") or endsWith(name, suffix: ".tmj") then
+    if name.endsWith(suffix: ".tmx") or name.endsWith(suffix: ".tmj") then
         return true
     let first := firstByte(data)
     if Integer(first) = LessThan then
-        return find(ofBytes(data), part: "<map") is Some(_)
-    if Integer(first) = OpenBrace and endsWith(name, suffix: ".json") then
-        return find(ofBytes(data), part: "\"layers\"") is Some(_)
+        return ofBytes(data).find(part: "<map") is Some(_)
+    if Integer(first) = OpenBrace and name.endsWith(suffix: ".json") then
+        return ofBytes(data).find(part: "\"layers\"") is Some(_)
     return false
 
 { The format of `data`, read from `path`: one of the names of `--input-format`. }
 function detected(path: String, data: List[Byte]): Result[String, String]
-    let name := toLowerCase(path)
-    let size := length(data)
-    if endsWith(name, suffix: ".a") and size = SeuckASize then
+    let name := path.toLowerCase()
+    let size := data.length()
+    if name.endsWith(suffix: ".a") and size = SeuckASize then
         return Ok("seuck-a")
-    if endsWith(name, suffix: ".b") and size = SeuckBSize then
+    if name.endsWith(suffix: ".b") and size = SeuckBSize then
         return Ok("seuck-b")
-    if endsWith(name, suffix: ".i") and size = SeuckISize then
+    if name.endsWith(suffix: ".i") and size = SeuckISize then
         return Ok("seuck-i")
-    if endsWith(name, suffix: ".tmd") and isTmd(data) then
+    if name.endsWith(suffix: ".tmd") and isTmd(data) then
         return Ok("tmd")
-    if endsWith(name, suffix: ".petmate") or isPetmate(data) then
+    if name.endsWith(suffix: ".petmate") or isPetmate(data) then
         return Ok("petmate")
     if isCtm(data) then
         return Ok("ctm")
@@ -70,9 +70,9 @@ function detected(path: String, data: List[Byte]): Result[String, String]
         return Ok(if Integer(firstByte(data)) = LessThan then "tmx" else "tiled-json")
     if isSpd(data) then
         return Ok("spd")
-    if endsWith(name, suffix: ".spr") then
+    if name.endsWith(suffix: ".spr") then
         return Ok("spr")
-    if endsWith(name, suffix: ".spm") then
+    if name.endsWith(suffix: ".spm") then
         return Ok("spm")
     if isHeaderless(data) then
         return Ok("spd")
@@ -107,7 +107,7 @@ function readProject(
     var found: Result[String, String] := Ok(format)
     if format = "" then
         found := detected(path, data)
-    if screen is Some(_) and getOr(found, "") <> "petmate" then
+    if screen is Some(_) and found.getOr("") <> "petmate" then
         return Err("screen is a setting of Petmate workspaces only")
     let kind := try found
     case kind of
@@ -119,14 +119,14 @@ function readProject(
             if path = "-" then
                 return Err("a .spr needs a file name, to find its .inf")
             let infPath := "{path}.inf"
-            let inf := if isFile(Paths::path(infPath)) then try readWhole(infPath) else []
+            let inf := if Paths::path(infPath).isFile() then try readWhole(infPath) else []
             return Ok(try parseSpr(data, inf: inf))
         "ctt":
             return Ok(try parseCtt(data))
         "tmd":
             return Ok(try parseTmd(data))
         "petmate":
-            return Ok(try parsePetmate(data, getOr(screen, 0)))
+            return Ok(try parsePetmate(data, screen.getOr(0)))
         "spm":
             return Ok(try parseSpm(data))
         "seuck-a":
@@ -155,14 +155,14 @@ export function loadProject(
     var others: List[String] := []
     var screen: Option[Integer] := None
     for s in settings do
-        if startsWith(s, prefix: "screen=") then
-            let value := slice(s, 7, byteLength(s))
+        if s.startsWith(prefix: "screen=") then
+            let value := s.slice(7, s.byteLength())
             let number := parseInteger(value).getOr(-1)
             if number < 0 then
                 return Err("screen must be 0 or more, not {value}")
             screen := Some(number)
         else
-            add(var others, s)
+            others.add(s)
     case try readProject(path, format, screen) of
         Project(p): return Ok(try withSettings(p, others))
         SpriteProject(p): return Ok(try withSettings(p, others))
@@ -170,12 +170,12 @@ export function loadProject(
 
 { The format that the extension of `path` stands for. }
 export function formatOf(path: String): Option[String]
-    return get(OutputFormats, toLowerCase(extension(Paths::path(path))))
+    return OutputFormats.get(Paths::path(path).extension().toLowerCase())
 
 { The number after `prefix` in an output format such as `ctm9`. }
 export function formatVersion(format: String, prefix: String): Option[Integer]
-    if startsWith(format, prefix) then
-        let digits := slice(format, byteLength(prefix), byteLength(format))
+    if format.startsWith(prefix) then
+        let digits := format.slice(prefix.byteLength(), format.byteLength())
         if parseInteger(digits) is Ok(version) then
             return Some(version)
     return None
@@ -225,7 +225,7 @@ function convertedCtm(
             return Err("can't convert a CTM project to {format}")
         else:
             pass
-    if startsWith(format, prefix: "spd") then
+    if format.startsWith(prefix: "spd") then
         return Err("can't convert a CTM project to {format}")
     if formatVersion(format, prefix: "ctt") is Some(version) then
         return Ok(one(path, try toCtt(toTed(p, var leftOut), version, var leftOut)))
@@ -257,7 +257,7 @@ function convertedSpd(
             return Ok([Output(path: path, data: made.spr), inf])
         else:
             pass
-    if startsWith(format, prefix: "ctm") or startsWith(format, prefix: "ctt") then
+    if format.startsWith(prefix: "ctm") or format.startsWith(prefix: "ctt") then
         return Err("can't convert a SPD project to {format}")
     if formatVersion(format, prefix: "spd") is Some(version) then
         return Ok(one(path, try toSpd(p, version, var leftOut)))
@@ -274,15 +274,15 @@ function tiledFiles(
         let reason := "to write its tileset image next to it"
         return Err("a Tiled map made from a CharPad project needs a file name, {reason}")
     { A folder can't be written as a map, as no file can be opened by that name. }
-    if endsWith(path, suffix: "/") or name(Paths::path(path)) = "" then
+    if path.endsWith(suffix: "/") or Paths::path(path).name() = "" then
         return Err("cannot open: {path}")
-    let imagePath := withExtension(Paths::path(path), extension: ".png")
+    let imagePath := Paths::path(path).withExtension(extension: ".png")
     let sheet := try tileSheet(p)
-    let m := try fromProject(p, name(imagePath), sheet, var leftOut)
+    let m := try fromProject(p, imagePath.name(), sheet, var leftOut)
     let palette := if p.ted then tedPalette() else Vice
     return Ok([
         Output(path: path, data: tiledText(m, format)),
-        Output(path: toString(imagePath), data: toPng(sheet.image, palette)),
+        Output(path: imagePath.toString(), data: toPng(sheet.image, palette)),
     ])
 
 function tiledText(m: TiledMap, format: String): List[Byte]
@@ -293,7 +293,7 @@ function convertedTiled(m: TiledMap, path: String, format: String): Result[List[
         return Ok(one(path, tiledText(m, format)))
     if format = "seuck-a" or format = "seuck-b-sideways" then
         return Err("can't convert a TILED project to {format}")
-    let isCharPad := startsWith(format, prefix: "ctm") or startsWith(format, prefix: "ctt")
+    let isCharPad := format.startsWith(prefix: "ctm") or format.startsWith(prefix: "ctt")
     if isCharPad or format = "tmd" or format = "petmate" then
         return Err("a Tiled map has no chars: give them with --base project.ctm")
     if format = "seuck-b" then

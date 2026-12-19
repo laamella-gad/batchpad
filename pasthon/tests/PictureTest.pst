@@ -34,7 +34,7 @@ function le32(v: Integer): List[Byte]
 function joined(parts: List[List[Byte]]): List[Byte]
     var data: List[Byte] := []
     for part in parts do
-        append(var data, part)
+        data.append(part)
     return data
 
 { A BMP with a 40 byte header; `extra` goes between header and palette. }
@@ -47,10 +47,10 @@ function windows(
     palette: List[Byte],
     pixels: List[Byte],
 ): List[Byte]
-    let offset := 14 + 40 + length(extra) + length(palette)
+    let offset := 14 + 40 + extra.length() + palette.length()
     return joined([
-        toBytes("BM"), le32(offset + length(pixels)), le32(0), le32(offset), le32(40), le32(w), le32(h), le16(1),
-        le16(bpp), le32(compression), le32(length(pixels)), le32(0), le32(0), le32(0), le32(0), extra, palette, pixels,
+        "BM".toBytes(), le32(offset + pixels.length()), le32(0), le32(offset), le32(40), le32(w), le32(h), le16(1),
+        le16(bpp), le32(compression), le32(pixels.length()), le32(0), le32(0), le32(0), le32(0), extra, palette, pixels,
     ])
 
 function ctmPreview(name: String): Picture
@@ -59,7 +59,7 @@ function ctmPreview(name: String): Picture
 { The map of the hires test file in black and white. }
 function hiresPreview(): Picture
     var hires := ctmPreview("hirestext_perchar_notiles")
-    for i := 0 to length(hires.pixels) - 1 do
+    for i := 0 to hires.pixels.length() - 1 do
         hires.pixels[i] := min(hires.pixels[i], 1)
     return hires
 
@@ -93,8 +93,8 @@ test "PNGs saved by ImageMagick 6.9"
 
 test "PNG refusals"
     let good := fileBytes("png/mc24.png")
-    assert parsePng(toBytes("GIF89a")) is Err(_)
-    assert parsePicture(toBytes("GIF89a")) is Err(_)
+    assert parsePng("GIF89a".toBytes()) is Err(_)
+    assert parsePicture("GIF89a".toBytes()) is Err(_)
     { ends early }
     assert parsePng(for i := 0 to 39 do good[i]) is Err(_)
     { colour type 5 }
@@ -153,7 +153,7 @@ test "8 and 16 bits, top row first"
 
 test "refusals"
     let pal: List[Byte] := [0, 0, 0, 0, $FF, $FF, $FF, 0]
-    assert parseBmp(toBytes("GIF89a")) is Err(_)
+    assert parseBmp("GIF89a".toBytes()) is Err(_)
     { RLE }
     assert parseBmp(windows(2, h: 2, bpp: 8, compression: 1, extra: [], palette: pal, pixels: [0, 0, 0, 0])) is Err(_)
     { short }
@@ -173,7 +173,7 @@ test "hires chars come back as they were"
     assert q.colouring = ColouringMethod.PerChar and not q.tileSystem
     assert q.mapWidth = p.mapWidth and q.mapHeight = p.mapHeight
     assert preview(q, "map", 0) = Ok(image)
-    assert length(q.chars) <= length(p.chars)
+    assert q.chars.length() <= p.chars.length()
 
 test "multicolour chars: the shared colours are the most used"
     let p := parseCtm(fileBytes("ctm9/mctext_pertile.ctm")).value()
@@ -199,16 +199,16 @@ test "equal cells share a char, edges are padded"
     let base := Project(displayMode: DisplayMode.HiresText)
     let q := charsFromPicture(image, base, [false, false, false], Vice).value()
     assert q.chipColours[0] = 6 and q.mapWidth = 3 and q.mapHeight = 2
-    assert length(q.chars) = 2 and q.map = [0, 1, 1, 1, 1, 1]
+    assert q.chars.length() = 2 and q.map = [0, 1, 1, 1, 1, 1]
     assert q.chars[0].data[0] = $80 and q.chars[0].colours[0] = 1
 
 test "sprites, hires or multicolour each"
     let p := parseSpd(fileBytes("spd5/sprites.spd")).value()
     let image := preview(p, "sprites", 3).value()
     let q := spritesFromPicture(image, p, [true, true, true], hires: true, multicolour: true, palette: Vice)
-    assert length(q.sprites) = length(p.sprites)
+    assert q.sprites.length() = p.sprites.length()
     assert preview(q, "sprites", 3) = Ok(image)
-    for i := 0 to length(q.sprites) - 1 do
+    for i := 0 to q.sprites.length() - 1 do
         assert q.sprites[i].data = p.sprites[i].data, "sprite {i}"
     let h := spritesFromPicture(image, p, [false, false, false], hires: true, multicolour: false, palette: Vice)
     for s in h.sprites do
@@ -224,7 +224,7 @@ test "tiles from a tileset picture"
     let t := intoTiles(q, 2, height: 1).value()
     assert t.tileSystem and t.tileWidth = 2 and t.tileHeight = 1
     assert t.mapWidth = 2 and t.mapHeight = 1 and t.map = [0, 1]
-    assert length(t.tiles) = 2 and t.tiles[0].cells = [0, 1] and t.tiles[1].cells = [1, 1]
+    assert t.tiles.length() = 2 and t.tiles[0].cells = [0, 1] and t.tiles[1].cells = [1, 1]
     assert preview(t, "map", 0) = preview(q, "map", 0)
     assert intoTiles(q, 3, height: 1) is Err(_)
 

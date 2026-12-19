@@ -23,9 +23,9 @@ function columnsFor(count: Integer, columns: Integer, usual: Integer): Integer
 { The colour matrix colours the colouring method gives a char cell; `tile` is -1 when the
   cell isn't in a tile (the project's colours then stand in for a per tile colouring). }
 function cellColours(p: Project, ch: Integer, tile: Integer): Colours
-    if p.colouring = ColouringMethod.PerTile and tile >= 0 and tile < length(p.tiles) then
+    if p.colouring = ColouringMethod.PerTile and tile >= 0 and tile < p.tiles.length() then
         return p.tiles[tile].colours
-    if p.colouring = ColouringMethod.PerChar and ch >= 0 and ch < length(p.chars) then
+    if p.colouring = ColouringMethod.PerChar and ch >= 0 and ch < p.chars.length() then
         return p.chars[ch].colours
     return p.colours
 
@@ -65,7 +65,7 @@ procedure drawByte(
     transparent: Boolean := false,
 )
     let at := y * image.width + x
-    let isDouble := length(pens) = 4
+    let isDouble := pens.length() = 4
     for i := 0 to 7 do
         let pen := (if isDouble then (bits shr (6 - i div 2 * 2)) and 3 else (bits shr (7 - i)) and 1)
         if pen <> 0 or not transparent then
@@ -82,7 +82,7 @@ procedure drawChar(
     colours: Colours,
 )
     let shape := if p.displayMode = DisplayMode.EcmText then ch and 63 else ch
-    if shape >= length(p.chars) then
+    if shape >= p.chars.length() then
         return
     let pens := charPens(p, ch, colours)
     for row := 0 to 7 do
@@ -103,7 +103,7 @@ function charSheet(p: Project, count: Integer, columns: Integer): Picture
     return image
 
 procedure drawTile(var image: Picture, x, y: Integer, p: Project, tile: Integer)
-    for i := 0 to length(p.tiles[tile].cells) - 1 do
+    for i := 0 to p.tiles[tile].cells.length() - 1 do
         let ch := Integer(p.tiles[tile].cells[i])
         let cx := x + (i mod p.tileWidth) * 8
         let cy := y + (i div p.tileWidth) * 8
@@ -112,7 +112,7 @@ procedure drawTile(var image: Picture, x, y: Integer, p: Project, tile: Integer)
 function tilePicture(p: Project, columns: Integer): Picture
     let width := p.tileWidth * 8
     let height := p.tileHeight * 8
-    let count := length(p.tiles)
+    let count := p.tiles.length()
     let back := p.chipColours[0]
     var image := sheet(count, columns: columns, width: width, height: height, fill: back)
     for n := 0 to count - 1 do
@@ -125,13 +125,13 @@ function mapPicture(p: Project): Picture
     let height := if p.tileSystem then p.tileHeight * 8 else 8
     let back := p.chipColours[0]
     var image := newPicture(p.mapWidth * width, height: p.mapHeight * height, fill: back)
-    let ownColours := length(p.cellColours) = length(p.map)
-    for i := 0 to length(p.map) - 1 do
+    let ownColours := p.cellColours.length() = p.map.length()
+    for i := 0 to p.map.length() - 1 do
         let v := Integer(p.map[i])
         let x := (i mod p.mapWidth) * width
         let y := (i div p.mapWidth) * height
         if p.tileSystem then
-            if v < length(p.tiles) then
+            if v < p.tiles.length() then
                 drawTile(var image, x, y: y, p: p, tile: v)
             continue
         var colours := cellColours(p, v, tile: -1)
@@ -145,12 +145,12 @@ function mapPicture(p: Project): Picture
 export function preview(p: Project, part: String, columns: Integer): Result[Picture, String]
     case part of
         "chars":
-            let count := length(p.chars)
+            let count := p.chars.length()
             if count = 0 then
                 return Err("the project has no chars")
             return Ok(charSheet(p, count, columns: columnsFor(count, columns: columns, usual: 16)))
         "tiles":
-            let count := length(p.tiles)
+            let count := p.tiles.length()
             if not p.tileSystem or count = 0 then
                 return Err("the project has no tiles")
             return Ok(tilePicture(p, columnsFor(count, columns: columns, usual: 8)))
@@ -166,12 +166,12 @@ export function preview(p: Project, part: String, columns: Integer): Result[Pict
   another background), 8 tiles or 16 chars per row. }
 export function tileSheet(p: Project): Result[TileSheet, String]
     if p.tileSystem then
-        let count := length(p.tiles)
+        let count := p.tiles.length()
         if count = 0 then
             return Err("the project has no tiles")
         let columns := columnsFor(count, columns: 0, usual: 8)
         return Ok(TileSheet(image: tilePicture(p, columns), count: count, columns: columns))
-    var count := length(p.chars)
+    var count := p.chars.length()
     for v in p.map do
         count := max(count, Integer(v) + 1)
     if count = 0 then
@@ -220,7 +220,7 @@ export function preview(
     let back := p.colours[0]
     case part of
         "sprites":
-            let count := length(p.sprites)
+            let count := p.sprites.length()
             if count = 0 then
                 return Err("the project has no sprites")
             let across := columnsFor(count, columns: columns, usual: 8)
@@ -230,7 +230,7 @@ export function preview(
                 drawSprite(var image, x, y: (i div across) * 21, p: p, number: i)
             return Ok(image)
         "tiles":
-            let count := length(p.tiles)
+            let count := p.tiles.length()
             if not p.tileSystem or count = 0 then
                 return Err("the project has no tiles")
             let across := columnsFor(count, columns: columns, usual: 8)
@@ -238,9 +238,9 @@ export function preview(
             let height := p.tileHeight * 21
             var image := sheet(count, columns: across, width: width, height: height, fill: back)
             for n := 0 to count - 1 do
-                for i := 0 to length(p.tiles[n].cells) - 1 do
+                for i := 0 to p.tiles[n].cells.length() - 1 do
                     let c := Integer(p.tiles[n].cells[i])
-                    if c < length(p.sprites) then
+                    if c < p.sprites.length() then
                         let x := (n mod across) * width + (i mod p.tileWidth) * 24
                         let y := (n div across) * height + (i div p.tileWidth) * 21
                         drawSprite(var image, x, y: y, p: p, number: c)
@@ -260,7 +260,7 @@ export function playOrder(a: Animation): List[Integer]
     var frames := for i := 0 to count - 1 do first + i * step
     if isPingPong(a) then
         for i := count - 2 downto 1 do
-            add(var frames, frames[i])
+            frames.add(frames[i])
     return frames
 
 { Sprite `n`, and over it the sprite its overlay flag points at. }
@@ -274,7 +274,7 @@ procedure drawSpriteOver(
 )
     drawSprite(var image, x, y: y, p: p, number: n, transparent: transparent)
     let over := n + Integer(p.spriteOverlay)
-    if hasOverlay(p.sprites[n]) and over >= 0 and over < length(p.sprites) then
+    if hasOverlay(p.sprites[n]) and over >= 0 and over < p.sprites.length() then
         drawSprite(var image, x, y: y, p: p, number: over, transparent: true)
 
 procedure drawSpriteTile(
@@ -283,9 +283,9 @@ procedure drawSpriteTile(
     n: Integer,
     transparent: Boolean,
 )
-    for i := 0 to length(p.tiles[n].cells) - 1 do
+    for i := 0 to p.tiles[n].cells.length() - 1 do
         let c := Integer(p.tiles[n].cells[i])
-        if c < length(p.sprites) then
+        if c < p.sprites.length() then
             let x := (i mod p.tileWidth) * 24
             let y := (i div p.tileWidth) * 21
             drawSpriteOver(var image, x, y: y, p: p, n: c, transparent: transparent)
@@ -300,12 +300,12 @@ export function animationFrames(
 ): Result[List[Picture], String]
     let anims := if tiles then p.tileAnims else p.spriteAnims
     let thing := if tiles then "tile" else "sprite"
-    if number < 0 or number >= length(anims) then
-        let known := "the project has {length(anims)}"
+    if number < 0 or number >= anims.length() then
+        let known := "the project has {anims.length()}"
         return Err("there is no {thing} animation {number} ({known})")
     if tiles and not p.tileSystem then
         return Err("the project has no tiles")
-    let count := if tiles then length(p.tiles) else length(p.sprites)
+    let count := if tiles then p.tiles.length() else p.sprites.length()
     let width := if tiles then p.tileWidth * 24 else 24
     let height := if tiles then p.tileHeight * 21 else 21
     var frames: List[Picture] := []
@@ -320,5 +320,5 @@ export function animationFrames(
                 drawSpriteTile(var image, p, over, transparent: true)
         else
             drawSpriteOver(var image, 0, y: 0, p: p, n: n, transparent: false)
-        add(var frames, image)
+        frames.add(image)
     return Ok(frames)

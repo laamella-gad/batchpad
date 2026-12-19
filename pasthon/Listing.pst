@@ -57,8 +57,7 @@ type
 
     export BlankLine = record
 
-    export CommentLine = wrapper
-        export text: String
+    export CommentLine = distinct String
 
     export ConstantLine = record
         export name: String
@@ -98,16 +97,16 @@ const
 
 { What the block takes in memory. }
 export function size(b: Block): Integer
-    var total := 2 * length(b.pointers) + length(b.stubs)
+    var total := 2 * b.pointers.length() + b.stubs.length()
     for c in b.chunks do
-        inc(var total, length(c.data))
+        inc(var total, c.data.length())
     for n in b.names do
-        inc(var total, length(n) + 1)
+        inc(var total, n.length() + 1)
     return total
 
 { `n` in hexadecimal as assemblers write it: `$1f`. }
 export function dollarHex(n: Integer): String
-    return "${toLowerCase(toHex(n))}"
+    return "${n.toHex().toLowerCase()}"
 
 { The address `--org` gives `part`. `map` also names `map-lo`, the start of a split map. }
 export function addressFor(o: SourceOptions, part: String): Option[Integer]
@@ -147,9 +146,9 @@ function cellBlocks(
 ): List[Block]
     var total := 0
     for piece in pieces do
-        inc(var total, length(piece))
+        inc(var total, piece.length())
     let comments := [title, "{about}, {cellText(f)}, {totalSize(total)}"]
-    if length(pieces) = 1 then
+    if pieces.length() = 1 then
         return [
             Block(part: part, label: label, comments: comments, chunks: [Chunk(data: pieces[0])]),
         ]
@@ -178,7 +177,7 @@ function perByte(count: Integer, things: String, each: String): String
 
 { The zero-terminated names of `count` tiles. }
 function nameBlock(part: String, label: String, title: String, names: List[List[Byte]]): Block
-    let count := counted(length(names), "names")
+    let count := counted(names.length(), "names")
     let note := "{count} (one per tile, each is zero-terminated)."
     return Block(part: part, label: label, comments: [title, note], names: names)
 
@@ -189,7 +188,7 @@ function checked(
     o: SourceOptions,
 ): Result[List[Block], String]
     for a in o.org do
-        if not any(iter(blocks), b => b.part = a.part or b.part = "{a.part}-lo") then
+        if not blocks.any(b => b.part = a.part or b.part = "{a.part}-lo") then
             return Err("--org {a.part}: the output has no such part")
     return Ok(blocks)
 
@@ -204,13 +203,13 @@ function checkOnce(parts: List[String], i: Integer): Result[Integer, String]
 
 procedure blank(var h: List[HeadLine], count: Integer := 1)
     for i := 1 to count do
-        add(var h, BlankLine)
+        h.add(BlankLine)
 
 procedure comment(var h: List[HeadLine], text: String)
-    add(var h, CommentLine(text))
+    h.add(CommentLine(text))
 
 procedure constant(var h: List[HeadLine], name: String, value: Integer)
-    add(var h, ConstantLine(name: name, value: "{value}"))
+    h.add(ConstantLine(name: name, value: "{value}"))
 
 { A title with two blank lines before it and one after. }
 procedure heading(var h: List[HeadLine], text: String)
@@ -224,10 +223,10 @@ const
     NoTiles = "the project has no tiles"
 
 function isEventLabel(s: String): Boolean
-    let text := toBytes(s)
-    if length(text) = 0 or text[0] < 65 or text[0] = 95 then
+    let text := s.toBytes()
+    if text.length() = 0 or text[0] < 65 or text[0] = 95 then
         return false
-    return all(iter(text), c => isNameByte(c)) and not (toLowerCase(s) in Reserved)
+    return text.all(c => isNameByte(c)) and not (s.toLowerCase() in Reserved)
 
 { CharPad's tile event jump table: a pointer per tile to a label made from its name, and an
   empty routine per label unless `eventStubs` is off. }
@@ -241,9 +240,9 @@ function eventBlocks(p: Project, o: SourceOptions): Result[List[Block], String]
         label: null,
     )]
     var seen: Set[String] := [null]
-    for i := 0 to length(p.tiles) - 1 do
+    for i := 0 to p.tiles.length() - 1 do
         var label := null
-        if length(p.tiles[i].name) > 0 then
+        if p.tiles[i].name.length() > 0 then
             let name := ofBytes(p.tiles[i].name)
             label := if o.altEventLabels then name else "chtl_{name}_event"
             if not isEventLabel("{o.prefix}{label}") then
@@ -253,10 +252,10 @@ function eventBlocks(p: Project, o: SourceOptions): Result[List[Block], String]
                     "tile {i} is named \"{name}\", {cant}: {rule}, and no register or mnemonic",
                 )
             if not (label in seen) then
-                add(var seen, label)
-                add(var stubs, Stub(comment: "event: chartile \"{name}\".", label: label))
-        add(var pointers, label)
-    let count := length(pointers)
+                seen.add(label)
+                stubs.add(Stub(comment: "event: chartile \"{name}\".", label: label))
+        pointers.add(label)
+    let count := pointers.length()
     let table := Block(
         part: "tile-events",
         label: "chartileset_eventjumptable",
@@ -271,7 +270,7 @@ function eventBlocks(p: Project, o: SourceOptions): Result[List[Block], String]
     let routines := Block(
         label: "chartileset_events",
         comments: [
-            "CharTileSet Events ({length(stubs)})...",
+            "CharTileSet Events ({stubs.length()})...",
             "nb. the event \"type\" is unspecific but could represent ie. a player/tile contact event.",
         ],
         stubs: stubs,
@@ -295,10 +294,10 @@ function subMapBlocks(p: Project, o: BinOptions): Result[List[Block], String]
         for x := 0 to s.across - 1 do
             var pieces: List[List[Byte]] := []
             if isSplit(o.cells) then
-                add(var pieces, try binSubMap(p, y, x: x, part: "submaps-lo", o: o))
-                add(var pieces, try binSubMap(p, y, x: x, part: "submaps-hi", o: o))
+                pieces.add(try binSubMap(p, y, x: x, part: "submaps-lo", o: o))
+                pieces.add(try binSubMap(p, y, x: x, part: "submaps-hi", o: o))
             else
-                add(var pieces, try binSubMap(p, y, x: x, part: "submaps", o: o))
+                pieces.add(try binSubMap(p, y, x: x, part: "submaps", o: o))
             let made := cellBlocks(
                 "submaps",
                 label: "submap_y{y}_x{x}_data",
@@ -311,7 +310,7 @@ function subMapBlocks(p: Project, o: BinOptions): Result[List[Block], String]
                 var sub := b
                 if y > 0 or x > 0 then
                     sub.part := ""
-                add(var blocks, sub)
+                blocks.add(sub)
     return Ok(blocks)
 
 { The size of the map, or of the part `--area` names. }
@@ -322,8 +321,8 @@ function tileText(count: Integer, width, height: Integer): String
     return "{counted(count, "tiles")}, {gridText(width, height: height)} per tile"
 
 function partBlocks(p: Project, part: String, o: SourceOptions): Result[List[Block], String]
-    let chars := length(p.chars)
-    let tiles := length(p.tiles)
+    let chars := p.chars.length()
+    let tiles := p.tiles.length()
     let isHiresBitmap := p.displayMode = DisplayMode.HiresBitmap
     let area := mapSize(p.mapWidth, height: p.mapHeight, o: o.bin)
     var label := ""
@@ -438,19 +437,19 @@ function partBlocks(p: Project, part: String, o: SourceOptions): Result[List[Blo
 function defaultParts(p: Project): List[String]
     var parts := ["chars", "char-attribs"]
     if p.colouring = ColouringMethod.PerChar and isBitmap(p) then
-        add(var parts, "char-attribs-l2")
+        parts.add("char-attribs-l2")
     if p.tileSystem then
-        add(var parts, "tiles")
+        parts.add("tiles")
         if p.colouring = ColouringMethod.PerTile then
-            add(var parts, "tile-attribs")
+            parts.add("tile-attribs")
             if isBitmap(p) then
-                add(var parts, "tile-attribs-l2")
-        add(var parts, "tile-tags")
-    add(var parts, "map")
-    if length(p.triggers) > 0 then
-        add(var parts, "triggers")
-    if length(p.cellColours) > 0 and not p.tileSystem then
-        add(var parts, "colour-map")
+                parts.add("tile-attribs-l2")
+        parts.add("tile-tags")
+    parts.add("map")
+    if p.triggers.length() > 0 then
+        parts.add("triggers")
+    if p.cellColours.length() > 0 and not p.tileSystem then
+        parts.add("colour-map")
     return parts
 
 { The colours the display mode uses. }
@@ -490,9 +489,9 @@ function headOf(p: Project, o: SourceOptions): Result[List[HeadLine], String]
     blank(var h)
     addColours(var h, p)
     heading(var h, "Quantities and dimensions...")
-    constant(var h, "char_count", length(p.chars))
+    constant(var h, "char_count", p.chars.length())
     if p.tileSystem then
-        constant(var h, "tile_count", length(p.tiles))
+        constant(var h, "tile_count", p.tiles.length())
         constant(var h, "tile_wid", p.tileWidth)
         constant(var h, "tile_hei", p.tileHeight)
     let area := mapSize(p.mapWidth, height: p.mapHeight, o: o.bin)
@@ -512,9 +511,9 @@ function headOf(p: Project, o: SourceOptions): Result[List[HeadLine], String]
     return Ok(h)
 
 export function listing(p: Project, o: SourceOptions): Result[SourceListing, String]
-    let parts := if length(o.parts) > 0 then o.parts else defaultParts(p)
+    let parts := if o.parts.length() > 0 then o.parts else defaultParts(p)
     var blocks: List[Block] := []
-    for i := 0 to length(parts) - 1 do
+    for i := 0 to parts.length() - 1 do
         _ := try checkOnce(parts, i)
         blocks := concat(blocks, try partBlocks(p, parts[i], o))
     blocks := try checked(parts, blocks, o)
@@ -540,20 +539,20 @@ function animBlock(
     let isShort := o.cells = CellFormat.Bits8
     o.cells := if isShort then CellFormat.Bits8 else CellFormat.Word
     let data := try binPart(SpriteProject(spriteAnims: anims), "sprite-anims", o)
-    let count := length(anims)
+    let count := anims.length()
     let frameSize := if isShort then 1 else 2
     let each := "{2 * frameSize + 2} bytes per animation"
     var b := Block(
         part: part,
         label: label,
-        comments: [title, "{counted(count, "animations")}, {each}, {totalSize(length(data))}"],
+        comments: [title, "{counted(count, "animations")}, {each}, {totalSize(data.length())}"],
         isSeparate: true,
     )
     var at := 0
     for name in ["from", "to", "timereload", "attrib"] do
         let wide := if name = "from" or name = "to" then frameSize else 1
         let bytes := for i := at to at + count * wide - 1 do data[i]
-        add(var b.chunks, Chunk(label: "{listLabel}_{name}", data: bytes))
+        b.chunks.add(Chunk(label: "{listLabel}_{name}", data: bytes))
         inc(var at, count * wide)
     return Ok(b)
 
@@ -563,8 +562,8 @@ function cellPieces(p: SpriteProject, part: String, o: BinOptions): Result[List[
     return Ok([try binPart(p, "{part}-lo", o), try binPart(p, "{part}-hi", o)])
 
 function partBlocks(p: SpriteProject, part: String, o: SourceOptions): Result[List[Block], String]
-    let sprites := length(p.sprites)
-    let tiles := length(p.tiles)
+    let sprites := p.sprites.length()
+    let tiles := p.tiles.length()
     var label := ""
     var comments: List[String] := []
     case part of
@@ -578,7 +577,7 @@ function partBlocks(p: SpriteProject, part: String, o: SourceOptions): Result[Li
             )
             for i := 0 to sprites - 1 do
                 let image := for j := i * 64 to i * 64 + 63 do data[j]
-                add(var b.chunks, Chunk(label: "sprite_image_{i}", data: image))
+                b.chunks.add(Chunk(label: "sprite_image_{i}", data: image))
             return Ok([b])
         "sprite-attribs":
             label := "spriteset_attrib_data"
@@ -653,10 +652,10 @@ function defaultParts(p: SpriteProject): List[String]
     var parts := ["sprites", "sprite-attribs"]
     if p.tileSystem then
         parts := concat(parts, ["tiles", "tile-attribs", "tile-tags"])
-    if length(p.spriteAnims) > 0 then
-        add(var parts, "sprite-anims")
-    if p.tileSystem and length(p.tileAnims) > 0 then
-        add(var parts, "tile-anims")
+    if p.spriteAnims.length() > 0 then
+        parts.add("sprite-anims")
+    if p.tileSystem and p.tileAnims.length() > 0 then
+        parts.add("tile-anims")
     return parts
 
 { What the SpritePad template writes before the data blocks. }
@@ -667,21 +666,21 @@ function headOf(p: SpriteProject): List[HeadLine]
     constant(var h, "colr_vic_sprite_mc1", Integer(p.colours[1]))
     constant(var h, "colr_vic_sprite_mc2", Integer(p.colours[2]))
     heading(var h, "Quantities and dimensions...")
-    constant(var h, "sprite_count", length(p.sprites))
-    if length(p.spriteAnims) > 0 then
-        constant(var h, "spriteanim_count", length(p.spriteAnims))
+    constant(var h, "sprite_count", p.sprites.length())
+    if p.spriteAnims.length() > 0 then
+        constant(var h, "spriteanim_count", p.spriteAnims.length())
     if p.tileSystem then
-        constant(var h, "spritetile_count", length(p.tiles))
+        constant(var h, "spritetile_count", p.tiles.length())
         constant(var h, "spritetile_wid", p.tileWidth)
         constant(var h, "spritetile_hei", p.tileHeight)
-        if length(p.tileAnims) > 0 then
-            constant(var h, "spritetileanim_count", length(p.tileAnims))
+        if p.tileAnims.length() > 0 then
+            constant(var h, "spritetileanim_count", p.tileAnims.length())
     return h
 
 export function listing(p: SpriteProject, o: SourceOptions): Result[SourceListing, String]
-    let parts := if length(o.parts) > 0 then o.parts else defaultParts(p)
+    let parts := if o.parts.length() > 0 then o.parts else defaultParts(p)
     var blocks: List[Block] := []
-    for i := 0 to length(parts) - 1 do
+    for i := 0 to parts.length() - 1 do
         _ := try checkOnce(parts, i)
         blocks := concat(blocks, try partBlocks(p, parts[i], o))
     blocks := try checked(parts, blocks, o)
@@ -697,7 +696,7 @@ export function listing(p: SpriteProject, o: SourceOptions): Result[SourceListin
 
 { A layer name as part of a label. }
 function labelPart(s: String): String
-    return ofBytes(for c in toBytes(s) do if isNameByte(c) then c else 95)
+    return ofBytes(for c in s.toBytes() do if isNameByte(c) then c else 95)
 
 { The names of the tiles: their class, or else their property `name`. }
 function tileNames(s: Tileset): List[List[Byte]]
@@ -706,7 +705,7 @@ function tileNames(s: Tileset): List[List[Byte]]
     for k in s.tiles do
         if k.id >= 0 then
             let name := if k.class <> "" then k.class else propertyValue(k.properties, "name")
-            names[k.id] := toBytes(name)
+            names[k.id] := name.toBytes()
     return names
 
 function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Block], String]
@@ -721,10 +720,10 @@ function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Bl
             let whole := if isNamed then "map:{p.layer}" else "map"
             var pieces: List[List[Byte]] := []
             if isSplit(o.bin.cells) then
-                add(var pieces, try binPart(t, "{whole}-lo", o.bin))
-                add(var pieces, try binPart(t, "{whole}-hi", o.bin))
+                pieces.add(try binPart(t, "{whole}-lo", o.bin))
+                pieces.add(try binPart(t, "{whole}-hi", o.bin))
             else
-                add(var pieces, try binPart(t, part, o.bin))
+                pieces.add(try binPart(t, part, o.bin))
             return Ok(cellBlocks(
                 whole,
                 label: "map{suffix}_data",
@@ -738,7 +737,7 @@ function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Bl
             let bits := "bit 6 = flipped vertically, bit 5 = flipped diagonally"
             let comments := [
                 "Map Flags Data{titleLayer}...",
-                perByte(length(data), "cells", each: "8 bits each"),
+                perByte(data.length(), "cells", each: "8 bits each"),
                 "nb. Bit 7 = flipped horizontally, {bits}.",
             ]
             return Ok([
@@ -746,7 +745,7 @@ function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Bl
             ])
         "tile-tags":
             let data := try binPart(t, part, o.bin)
-            let about := perByte(length(data), "tags", each: "1 per tile, 8 bits each")
+            let about := perByte(data.length(), "tags", each: "1 per tile, 8 bits each")
             return Ok([
                 plainBlock(
                     part,
@@ -769,8 +768,8 @@ function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Bl
             let each := "{objectRecordSize(t)} bytes each"
             let comments := [
                 "Object Data (layer {layer.name})...",
-                "{counted(length(layer.objects), "objects")}, {each}, {totalSize(length(data))}",
-                "nb. Fields: {join(fields, separator: ", ")}; in {units}. Class $ff = none.",
+                "{counted(layer.objects.length(), "objects")}, {each}, {totalSize(data.length())}",
+                "nb. Fields: {fields.join(separator: ", ")}; in {units}. Class $ff = none.",
             ]
             return Ok([
                 plainBlock(part, label: "objects{suffix}_data", comments: comments, data: data),
@@ -780,11 +779,11 @@ function partBlocks(t: TiledMap, part: String, o: SourceOptions): Result[List[Bl
 
 { The map, or the objects of a map without tile layers. }
 function defaultParts(t: TiledMap): List[String]
-    let hasObjectsOnly := length(t.layers) > 0 and not hasTileLayer(t)
+    let hasObjectsOnly := t.layers.length() > 0 and not hasTileLayer(t)
     return [if hasObjectsOnly then "objects" else "map"]
 
 function hasTileLayer(t: TiledMap): Boolean
-    return any(iter(t.layers), l => l is TileLayer(_))
+    return t.layers.any(l => l is TileLayer(_))
 
 { Sizes of the map, in the names of the CharPad template. }
 function headOf(t: TiledMap, o: SourceOptions): Result[List[HeadLine], String]
@@ -802,19 +801,19 @@ function headOf(t: TiledMap, o: SourceOptions): Result[List[HeadLine], String]
     constant(var h, "map_hei", area.height)
     constant(var h, "tile_wid_pxls", t.tileWidth)
     constant(var h, "tile_hei_pxls", t.tileHeight)
-    if any(iter(o.parts), part => splitMapPart(part).base = "objects") then
+    if o.parts.any(part => splitMapPart(part).base = "objects") then
         constant(var h, "object_size", objectRecordSize(t))
         let classes := objectClasses(t)
-        if length(classes) > 0 then
+        if classes.length() > 0 then
             heading(var h, "Object classes...")
-            for i := 0 to length(classes) - 1 do
+            for i := 0 to classes.length() - 1 do
                 constant(var h, "object_class_{labelPart(classes[i])}", i)
     return Ok(h)
 
 export function listing(t: TiledMap, o: SourceOptions): Result[SourceListing, String]
-    let parts := if length(o.parts) > 0 then o.parts else defaultParts(t)
+    let parts := if o.parts.length() > 0 then o.parts else defaultParts(t)
     var blocks: List[Block] := []
-    for i := 0 to length(parts) - 1 do
+    for i := 0 to parts.length() - 1 do
         _ := try checkOnce(parts, i)
         blocks := concat(blocks, try partBlocks(t, parts[i], o))
     blocks := try checked(parts, blocks, o)
@@ -826,24 +825,24 @@ export function listing(t: TiledMap, o: SourceOptions): Result[SourceListing, St
 export function hexRows(bytes: List[Byte], mark: String): List[String]
     var rows: List[String] := []
     var row: List[String] := []
-    for i := 0 to length(bytes) - 1 do
-        add(var row, "{mark}{toLowerCase(toHex(Integer(bytes[i]), digits: 2))}")
-        if length(row) = 16 or i = length(bytes) - 1 then
-            add(var rows, join(row, separator: ","))
+    for i := 0 to bytes.length() - 1 do
+        row.add("{mark}{Integer(bytes[i]).toHex(digits: 2).toLowerCase()}")
+        if row.length() = 16 or i = bytes.length() - 1 then
+            rows.add(row.join(separator: ","))
             row := []
     return rows
 
 export function rowsOfFour(texts: List[String]): List[String]
     var rows: List[String] := []
     var row: List[String] := []
-    for i := 0 to length(texts) - 1 do
-        add(var row, texts[i])
-        if length(row) = 4 or i = length(texts) - 1 then
-            add(var rows, join(row, separator: ", "))
+    for i := 0 to texts.length() - 1 do
+        row.add(texts[i])
+        if row.length() = 4 or i = texts.length() - 1 then
+            rows.add(row.join(separator: ", "))
             row := []
     return rows
 
 { `lines` as a file, every line ended. }
 export function joinedLines(lines: List[String], crlf: Boolean): List[Byte]
     let ending := if crlf then "\r\n" else "\n"
-    return toBytes("{join(lines, separator: ending)}{ending}")
+    return "{lines.join(separator: ending)}{ending}".toBytes()

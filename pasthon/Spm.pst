@@ -22,13 +22,13 @@ function pen(j: JsonValue, what: String): Result[Integer, String]
         else: -1
     let n := integerOf(j).getOr(named)
     if n < 0 or n > 3 then
-        return Err("{what}: not a pen: {toString(j)}")
+        return Err("{what}: not a pen: {j.toString()}")
     return Ok(n)
 
 function colourOf(j: JsonValue, what: String): Result[Byte, String]
     let n := integerOf(j).getOr(-1)
     if n < 0 or n > 15 then
-        return Err("{what} must be 0 to 15, not {toString(j)}")
+        return Err("{what} must be 0 to 15, not {j.toString()}")
     return Ok(Byte(n))
 
 { The shared colour `key`, which old files call `oldKey`. }
@@ -61,11 +61,11 @@ function parseSprite(j: JsonValue, i: Integer): Result[Sprite, String]
     let modes := flagBit(j, "multicolor", bit: $80) or flagBit(j, "overlay", bit: $10)
     s.attributes := s.attributes or wide or high or modes
     let rows := member(j, "pixels").items()
-    if length(rows) <> 21 then
+    if rows.length() <> 21 then
         return Err("{what} needs 21 rows of pixels")
     for y := 0 to 20 do
         let row := rows[y].items()
-        if length(row) <> 24 then
+        if row.length() <> 24 then
             return Err("{what}, row {y} needs 24 pixels")
         for b := 0 to 2 do
             var v := 0
@@ -94,16 +94,16 @@ export function parseSpm(data: List[Byte]): Result[SpriteProject, String]
     if not (colors is JsonObject(_)) then
         return Err("not a Spritemate project (no colors)")
     let sprites := member(j, "sprites").items()
-    if length(sprites) = 0 then
+    if sprites.length() = 0 then
         return Err("a Spritemate project without sprites")
-    if length(sprites) > 1024 then
+    if sprites.length() > 1024 then
         return Err("more than 1024 sprites")
     var p := SpriteProject(version: SpmVersion)
     p.colours[0] := try sharedColour(colors, "0", "t")
     p.colours[1] := try sharedColour(colors, "2", "m1")
     p.colours[2] := try sharedColour(colors, "3", "m2")
-    for i := 0 to length(sprites) - 1 do
-        add(var p.sprites, try parseSprite(sprites[i], i))
+    for i := 0 to sprites.length() - 1 do
+        p.sprites.add(try parseSprite(sprites[i], i))
     return Ok(p)
 
 function member(key: String, value: JsonValue): Member
@@ -115,9 +115,9 @@ function pixelRow(s: Sprite, y: Integer): JsonValue
         let v := Integer(s.data[y * 3 + b])
         for k := 0 to 7 do
             if isMulticolour(s) then
-                add(var row, number(swapped((v shr (6 - k div 2 * 2)) and 3)))
+                row.add(number(swapped((v shr (6 - k div 2 * 2)) and 3)))
             else
-                add(var row, number((v shr (7 - k)) and 1))
+                row.add(number((v shr (7 - k)) and 1))
     return JsonArray(row)
 
 function spriteJson(s: Sprite, i: Integer): JsonValue
@@ -137,15 +137,15 @@ function spriteJson(s: Sprite, i: Integer): JsonValue
   `leftOut` for each: the tile system and animations. An `Err` for a project without
   sprites or with more than 1024. }
 export function toSpm(p: SpriteProject, var leftOut: List[String]): Result[List[Byte], String]
-    let count := length(p.sprites)
+    let count := p.sprites.length()
     if count = 0 then
         return Err("a Spritemate project needs a sprite")
     if count > 1024 then
         return Err("more than 1024 sprites")
-    if length(p.tiles) > 0 then
-        add(var leftOut, "{length(p.tiles)} tile(s) (Spritemate has none)")
-    if length(p.spriteAnims) > 0 or length(p.tileAnims) > 0 then
-        add(var leftOut, "animations (Spritemate keeps its own kind)")
+    if p.tiles.length() > 0 then
+        leftOut.add("{p.tiles.length()} tile(s) (Spritemate has none)")
+    if p.spriteAnims.length() > 0 or p.tileAnims.length() > 0 then
+        leftOut.add("animations (Spritemate keeps its own kind)")
     let colours := for c in p.colours do number(Integer(c))
     let animation := [
         member("startSprite", number(0)),
@@ -167,4 +167,4 @@ export function toSpm(p: SpriteProject, var leftOut: List[String]): Result[List[
             member("animation", JsonObject(animation)),
         ],
     )
-    return Ok(toBytes(toString(j)))
+    return Ok(j.toString().toBytes())

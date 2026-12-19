@@ -12,8 +12,7 @@ const
 
 type
     { Bad arguments: exit code 2. }
-    UsageError = wrapper
-        message: String
+    UsageError = distinct String
 
     { An error in the input or a refusal: exit code 1. `path` is the input it is about, or
       empty. }
@@ -40,17 +39,17 @@ function badUsage[T](message: String): Result[T, Failure]
     return Err(UsageError(message))
 
 function given(p: Parsed, name: String): String
-    return text(p, name).getOr("")
+    return p.text(name).getOr("")
 
 function load(p: Parsed): Result[AnyProject, Failure]
     let path := given(p, "input")
-    let settings: List[String] := if p.command = "info" then [] else texts(p, "set")
+    let settings: List[String] := if p.command = "info" then [] else p.texts("set")
     return about(path, loadProject(path, format: given(p, "input-format"), settings: settings))
 
 { The place of the value of option `name` in `names`, its choices. }
 function choice(p: Parsed, name: String, names: List[String]): Integer
     let value := given(p, name)
-    for i := 0 to length(names) - 1 do
+    for i := 0 to names.length() - 1 do
         if names[i] = value then
             return i
     return 0
@@ -59,10 +58,10 @@ function choice(p: Parsed, name: String, names: List[String]): Integer
 
 { `$c000`, `0xc000` or `49152`. }
 function parseAddress(s: String): Result[Integer, Failure]
-    let size := byteLength(s)
+    let size := s.byteLength()
     let address := (
-        if startsWith(s, prefix: "$") then parseInteger(slice(s, 1, size), base: 16)
-        else if startsWith(toLowerCase(s), prefix: "0x") then parseInteger(slice(s, 2, size), base: 16)
+        if s.startsWith(prefix: "$") then parseInteger(s.slice(1, size), base: 16)
+        else if s.toLowerCase().startsWith(prefix: "0x") then parseInteger(s.slice(2, size), base: 16)
         else parseInteger(s)
     )
     let n := address.getOr(-1)
@@ -73,8 +72,8 @@ function parseAddress(s: String): Result[Integer, Failure]
 function parseArea(s: String): Result[Option[Area], Failure]
     if s = "" then
         return Ok(None)
-    let numbers := for part in split(s, separator: ",") do parseInteger(part)
-    if length(numbers) <> 4 or any(iter(numbers), n => n is Err(_)) then
+    let numbers := for part in s.split(separator: ",") do parseInteger(part)
+    if numbers.length() <> 4 or numbers.any(n => n is Err(_)) then
         return badUsage("--area must be X,Y,W,H, not {s}")
     let n := for r in numbers do r.value()
     return Ok(Some(Area(x: n[0], y: n[1], width: n[2], height: n[3])))
@@ -84,8 +83,8 @@ function parseSize(p: Parsed, name: String): Result[Pair[Integer, Integer], Fail
     let s := given(p, name)
     if s = "" then
         return Ok(Pair(first: 0, second: 0))
-    let n := for part in split(toLowerCase(s), separator: "x") do parseInteger(part).getOr(0)
-    if length(n) <> 2 or n[0] < 1 or n[1] < 1 then
+    let n := for part in s.toLowerCase().split(separator: "x") do parseInteger(part).getOr(0)
+    if n.length() <> 2 or n[0] < 1 or n[1] < 1 then
         return badUsage("--{name} must be WxH, not {s}")
     return Ok(Pair(first: n[0], second: n[1]))
 
@@ -100,7 +99,7 @@ function binOptions(p: Parsed): Result[BinOptions, Failure]
 { The name of the input in the files made from it. }
 function sourceName(p: Parsed): String
     let path := given(p, "input")
-    return if path = "-" then "stdin" else name(Paths::path(path))
+    return if path = "-" then "stdin" else Paths::path(path).name()
 
 { --------------------------------------------------------------------- commands }
 
@@ -109,8 +108,8 @@ function runInfo(p: Parsed): Result[List[Output], Failure]
         Project(c): projectInfo(c)
         SpriteProject(s): projectInfo(s)
         TiledMap(m): projectInfo(m)
-    let shown := if flag(p, "json") then "{prettyJson(info)}\n" else infoText(info)
-    return Ok([Output(path: "-", data: toBytes(shown))])
+    let shown := if p.flag("json") then "{prettyJson(info)}\n" else infoText(info)
+    return Ok([Output(path: "-", data: shown.toBytes())])
 
 { An error for what is left out with `--strict`, warnings without `--quiet`. }
 function reportLeftOut(
@@ -118,9 +117,9 @@ function reportLeftOut(
     output: String,
     leftOut: List[String],
 ): Result[Integer, String]
-    if flag(p, "strict") and length(leftOut) > 0 then
-        return Err("--strict: {output} can't hold {join(leftOut, separator: "; ")}")
-    if not flag(p, "quiet") then
+    if p.flag("strict") and leftOut.length() > 0 then
+        return Err("--strict: {output} can't hold {leftOut.join(separator: "; ")}")
+    if not p.flag("quiet") then
         for line in leftOut do
             writelnError("batchpad: {output}: warning: left out {line}")
     return Ok(0)
@@ -155,17 +154,17 @@ function runStats(p: Parsed): Result[List[Output], Failure]
     return about(input, Err("statistics are for CharPad projects"))
 
 function parsePartSpec(s: String): Result[PartSpec, Failure]
-    let at := getOr(find(s, part: "="), default: 0)
-    let size := byteLength(s)
+    let at := s.find(part: "=").getOr(default: 0)
+    let size := s.byteLength()
     if at < 1 or at = size - 1 then
         return badUsage("expected part=file, not {s}")
-    return Ok(PartSpec(part: slice(s, 0, at), path: slice(s, at + 1, size), address: None))
+    return Ok(PartSpec(part: s.slice(0, at), path: s.slice(at + 1, size), address: None))
 
 { `spec` with a load address after the last `@` of its path taken out. }
 function withAddress(spec: PartSpec): Result[PartSpec, Failure]
-    let pieces := split(spec.path, separator: "@")
-    let last := pieces[length(pieces) - 1]
-    let path := slice(spec.path, 0, max(0, byteLength(spec.path) - byteLength(last) - 1))
+    let pieces := spec.path.split(separator: "@")
+    let last := pieces[pieces.length() - 1]
+    let path := spec.path.slice(0, max(0, spec.path.byteLength() - last.byteLength() - 1))
     if path = "" then
         return Ok(spec)
     spec.path := path
@@ -183,17 +182,17 @@ function addOutput(
     data: List[Byte],
     address: Option[Integer],
 ): Result[Integer, Failure]
-    if path <> "-" and any(iter(outputs), o => o.path = path) then
+    if path <> "-" and outputs.any(o => o.path = path) then
         return badUsage("{path} is named twice")
     addressFirst(var data, address)
-    add(var outputs, Output(path: path, data: data))
+    outputs.add(Output(path: path, data: data))
     return Ok(0)
 
 function runBin(p: Parsed): Result[List[Output], Failure]
     let o := try binOptions(p)
     let project := try load(p)
-    let specs := texts(p, "parts")
-    if length(specs) = 0 then
+    let specs := p.texts("parts")
+    if specs.length() = 0 then
         return badUsage("nothing to write: give part=file")
     let common := given(p, "load-address")
     let address: Option[Integer] := if common = "" then None else Some(try parseAddress(common))
@@ -221,9 +220,9 @@ function addPart(
     )
     if not isKnown then
         return badUsage("unknown part: {part}")
-    let hasY := find(spec.path, part: "\{y}") is Some(_)
-    let hasX := find(spec.path, part: "\{x}") is Some(_)
-    if startsWith(part, prefix: "submaps") and (hasX or hasY) then
+    let hasY := spec.path.find(part: "\{y}") is Some(_)
+    let hasX := spec.path.find(part: "\{x}") is Some(_)
+    if part.startsWith(prefix: "submaps") and (hasX or hasY) then
         case project of
             Project(c):
                 { One file per sub-map. }
@@ -234,8 +233,8 @@ function addPart(
                 for y := 0 to s.down - 1 do
                     for x := 0 to s.across - 1 do
                         let data := try about(input, binSubMap(c, y, x: x, part: part, o: o))
-                        let row := replace(spec.path, target: "\{y}", replacement: "{y}")
-                        let path := replace(row, target: "\{x}", replacement: "{x}")
+                        let row := spec.path.replace(target: "\{y}", replacement: "{y}")
+                        let path := row.replace(target: "\{x}", replacement: "{x}")
                         _ := try addOutput(var outputs, path, data, address)
                 return Ok(0)
             SpriteProject(_):
@@ -250,14 +249,14 @@ function addPart(
 
 { The CharPad or SpritePad format to write, from `--to` or the name of the output. }
 function projectFormat(p: Parsed, output: String): Result[String, Failure]
-    let ending := toLowerCase(extension(path(output)))
+    let ending := path(output).extension().toLowerCase()
     let format := given(p, "to")
     if format = "" then
         case ending of
             ".ctm": return Ok("ctm9")
             ".spd": return Ok("spd5")
             else: return badUsage("can't tell the output format from {output}; use --to")
-    let kind := slice(format, 0, min(3, byteLength(format)))
+    let kind := format.slice(0, min(3, format.byteLength()))
     if (kind <> "ctm" and kind <> "spd") or formatVersion(format, prefix: kind) is None then
         return badUsage("unknown output format: {format}")
     return Ok(format)
@@ -267,20 +266,20 @@ function projectFormat(p: Parsed, output: String): Result[String, Failure]
 function parseOrg(specs: List[String]): Result[List[PartAddress], Failure]
     var org: List[PartAddress] := []
     for s in specs do
-        let at := getOr(find(s, part: "="), default: 0)
-        let size := byteLength(s)
+        let at := s.find(part: "=").getOr(default: 0)
+        let size := s.byteLength()
         if at < 1 or at = size - 1 then
             return badUsage("--org needs part=ADDR, not {s}")
-        let address := try parseAddress(slice(s, at + 1, size))
-        add(var org, PartAddress(part: slice(s, 0, at), address: address))
+        let address := try parseAddress(s.slice(at + 1, size))
+        org.add(PartAddress(part: s.slice(0, at), address: address))
     return Ok(org)
 
 function sourceOptions(p: Parsed, eventStubs: Boolean): Result[SourceOptions, Failure]
     let parts := given(p, "parts")
     let o := SourceOptions(
-        parts: if parts = "" then [] else split(parts, separator: ","),
+        parts: if parts = "" then [] else parts.split(separator: ","),
         prefix: given(p, "prefix"),
-        org: try parseOrg(texts(p, "org")),
+        org: try parseOrg(p.texts("org")),
         crlf: given(p, "eol") = "crlf",
         bin: try binOptions(p),
         source: sourceName(p),
@@ -296,7 +295,7 @@ function listingOf(project: AnyProject, o: SourceOptions): Result[SourceListing,
         TiledMap(m): listing(m, o)
 
 function runAsm(p: Parsed): Result[List[Output], Failure]
-    let o := try sourceOptions(p, not flag(p, "no-event-stubs"))
+    let o := try sourceOptions(p, not p.flag("no-event-stubs"))
     let input := given(p, "input")
     let project := try load(p)
     let dialect := Dialect(choice(p, "dialect", DialectNames))
@@ -307,7 +306,7 @@ function runAsm(p: Parsed): Result[List[Output], Failure]
     return Ok([Output(path: given(p, "output"), data: data)])
 
 function runC(p: Parsed): Result[List[Output], Failure]
-    let o := try sourceOptions(p, flag(p, "event-stubs"))
+    let o := try sourceOptions(p, p.flag("event-stubs"))
     let output := given(p, "output")
     let header := given(p, "header")
     if header <> "" and output = "-" then
@@ -316,8 +315,8 @@ function runC(p: Parsed): Result[List[Output], Failure]
     let project := try load(p)
     _ := try about(input, checkPrefix(o.prefix))
     let source := try about(input, listingOf(project, o))
-    let headerName := if header = "" then "" else name(path(header))
-    let made := try about(input, toC(source, headerName, sourceName: name(path(output)), o: o))
+    let headerName := if header = "" then "" else path(header).name()
+    let made := try about(input, toC(source, headerName, sourceName: path(output).name(), o: o))
     if header = "" then
         return Ok([Output(path: output, data: made.source)])
     if header = output then
@@ -332,8 +331,8 @@ function runImport(p: Parsed): Result[List[Output], Failure]
     if output = "" then
         return badUsage("missing option '--output'")
     let format := try projectFormat(p, output)
-    let isCtmFormat := startsWith(format, prefix: "ctm")
-    if length(texts(p, "parts")) = 0 then
+    let isCtmFormat := format.startsWith(prefix: "ctm")
+    if p.texts("parts").length() = 0 then
         return badUsage("nothing to import: give part=file")
     let tileSize := try parseSize(p, "tile-size")
     let mapSize := try parseSize(p, "map-size")
@@ -347,11 +346,11 @@ function runImport(p: Parsed): Result[List[Output], Failure]
     )
     var notes: List[String] := []
     let parts := try readParts(p, isCtmFormat, var notes)
-    let sets := texts(p, "set")
+    let sets := p.texts("set")
     var project: AnyProject := importedCtm()
     if isCtmFormat then
         let base := try about("", withSettings(importedCtm(), sets))
-        o.keepColouring := any(iter(sets), s => startsWith(s, prefix: "colouring="))
+        o.keepColouring := sets.any(s => s.startsWith(prefix: "colouring="))
         project := try about("", importCtm(parts, o, base))
     else
         let base := try about("", withSettings(importedSpd(), sets))
@@ -371,7 +370,7 @@ function readParts(
 ): Result[PartFiles, Failure]
     var parts: PartFiles := [:]
     let allowed := if isCtmFormat then CtmImportParts else SpdImportParts
-    for s in texts(p, "parts") do
+    for s in p.texts("parts") do
         let spec := try parsePartSpec(s)
         if not (spec.part in allowed) then
             let kind := if isCtmFormat then "CharPad" else "SpritePad"
@@ -382,7 +381,7 @@ function readParts(
         let unitSize := if spec.part = "chars" then 8 else if spec.part = "sprites" then 64 else 0
         let file := try about("", withoutLoadAddress(data, given(p, "load-address"), unitSize))
         if file.address is Some(a) then
-            add(var notes, "{spec.path}: load address ${toLowerCase(toHex(a, digits: 4))}")
+            notes.add("{spec.path}: load address ${a.toHex(digits: 4).toLowerCase()}")
         parts[spec.part] := file.data
     return Ok(parts)
 
@@ -432,7 +431,7 @@ function runGif(p: Parsed): Result[List[Output], Failure]
     if (given(p, "anim") = "") <> tiles then
         return badUsage("give one of --anim and --tile-anim")
     let scale := try scaleOf(p)
-    let tick := getOr(numberIn(p, "tick", first: 1, last: 1000), 0)
+    let tick := numberIn(p, "tick", first: 1, last: 1000).getOr(0)
     if tick = 0 then
         return badUsage("--tick must be 1-1000 milliseconds, not {given(p, "tick")}")
     let numberText := given(p, if tiles then "tile-anim" else "anim")
@@ -488,21 +487,21 @@ function runFromImage(p: Parsed): Result[List[Output], Failure]
     if output = "" then
         return badUsage("missing option '--output'")
     let format := try projectFormat(p, output)
-    let isCtmFormat := startsWith(format, prefix: "ctm")
+    let isCtmFormat := format.startsWith(prefix: "ctm")
     let scale := try scaleOf(p)
     let paletteFile := given(p, "palette")
     let palette := if paletteFile = "" then Vice else try about(input, readPalette(paletteFile))
     let data := try about(input, readWhole(input))
     let tiles := given(p, "tiles")
-    let size := for part in split(toLowerCase(tiles), separator: "x") do parseInteger(part).getOr(0)
+    let size := for part in tiles.toLowerCase().split(separator: "x") do parseInteger(part).getOr(0)
     if tiles <> "" then
         if not isCtmFormat then
             return badUsage("--tiles is for CharPad output")
-        if length(size) <> 2 or any(iter(size), n => n < 1 or n > 255) then
+        if size.length() <> 2 or size.any(n => n < 1 or n > 255) then
             return badUsage("--tiles needs a size in chars like 2x2, not {tiles}")
     let picture := try about(input, parsePicture(data))
     let image := try about(input, quantised(picture, palette, scale))
-    let sets := texts(p, "set")
+    let sets := p.texts("set")
     var project: AnyProject := importedCtm()
     if isCtmFormat then
         var base := importedCtm()
@@ -547,12 +546,12 @@ function givenColours(
     for s in sets do
         let name := (try parseSetting(s)).name
         var known := name in others
-        for i := 0 to length(names) - 1 do
+        for i := 0 to names.length() - 1 do
             if names[i] = name then
                 found[i] := true
                 known := true
         if not known then
-            if length(others) > 0 then
+            if others.length() > 0 then
                 return Err("fromimage sets mode, bg0, bg1 and bg2, not {name}")
             return Err("fromimage sets bg, mc1 and mc2, not {name}")
     return Ok(found)
@@ -596,25 +595,25 @@ function reported(f: Failure): Integer
   refusal, 2 for bad arguments. }
 export function runCommand(args: List[String]): Integer
     let cli := batchpadCommand()
-    if length(args) > 0 and args[0] = "--version" then
+    if args.length() > 0 and args[0] = "--version" then
         writeln("batchpad {Version}")
         return 0
-    if length(args) = 0 then
-        writeError(usage(cli))
+    if args.length() = 0 then
+        writeError(cli.usage())
         return 2
-    case parse(cli, args) of
+    case cli.parse(args) of
         Err(message):
             return reported(UsageError(message))
         Ok(p):
             if p.help then
-                write(usage(cli, p.command))
+                write(cli.usage(p.command))
                 return 0
             case runParsed(p) of
                 Err(f):
                     return reported(f)
                 Ok(outputs):
                     { Everything is made by now, so an error above wrote nothing. }
-                    let always := p.command <> "info" and flag(p, "always-write")
+                    let always := p.command <> "info" and p.flag("always-write")
                     { `import` has parts instead of an input. }
                     let hasInput := p.command <> "import"
                     let path := if hasInput then given(p, inputName(p.command)) else ""

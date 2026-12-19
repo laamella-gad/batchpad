@@ -12,16 +12,16 @@ type
 
 export function readWhole(path: String): Result[List[Byte], String]
     if open(Paths::path(if path = "-" then "/dev/stdin" else path)) is Ok(f) then
-        if readAllBytes(f) is Ok(data) then
+        if f.readAllBytes() is Ok(data) then
             return Ok(data)
     return Err("cannot open: {path}")
 
 { Writes to standard output, which may hold any bytes. }
 unsafe function writeStandardOutput(data: List[Byte]): Result[Integer, String]
     var at := 0
-    while at < length(data) do
+    while at < data.length() do
         { In pieces: a list can't be handed to C whole. }
-        let count := min(length(data) - at, 65536)
+        let count := min(data.length() - at, 65536)
         let buffer := malloc(CSize(count))
         for i := 0 to count - 1 do
             deref(cast[Ptr[Byte]](buffer) + i) := data[at + i]
@@ -38,9 +38,9 @@ export function writeOutputs(outputs: List[Output], always: Boolean): Result[Int
     for o in outputs do
         if o.path = "-" then
             _ := try writeStandardOutput(o.data)
-        else if always or not isFile(path(o.path)) or readWhole(o.path) <> Ok(o.data) then
+        else if always or not path(o.path).isFile() or readWhole(o.path) <> Ok(o.data) then
             if create(path(o.path)) is Ok(f) then
-                _ := try writeBytes(f, o.data)
+                _ := try f.writeBytes(o.data)
             else
                 return Err("cannot open: {o.path}")
     return Ok(0)

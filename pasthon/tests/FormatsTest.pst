@@ -29,7 +29,7 @@ test "SPD: writing a file that was read gives the same bytes"
         let p := parseSpd(data).value()
         var leftOut: List[String] := []
         assert toSpd(p, p.version, var leftOut) = Ok(data), name
-        assert length(leftOut) = 0, name
+        assert leftOut.length() = 0, name
 
 test "SPR: both files come back"
     let spr := fileBytes("spr/sprites.spr")
@@ -73,7 +73,7 @@ test "SEUCK: sprites and backgrounds, bare and in a .P00"
     assert parseSeuckB(written).value().map = p.map
     let game: List[Byte] := for i := 1 to SeuckISize do 0
     let injected := injectSeuck(game, Some(sprites), background: Some(written)).value()
-    assert length(injected) = SeuckISize
+    assert injected.length() = SeuckISize
     let readBack := parseSeuckISprites(injected).value()
     assert readBack.sprites = parseSeuckA(sprites).value().sprites
 
@@ -88,7 +88,7 @@ test "cut off files are errors, not crashes"
 
 test "a picture written as PNG or BMP reads back the same"
     var p := newPicture(5, height: 3, fill: 6)
-    for i := 0 to length(p.pixels) - 1 do
+    for i := 0 to p.pixels.length() - 1 do
         p.pixels[i] := Byte(i)
     for data in [toPng(p, Vice), toBmp(p, Vice)] do
         let read := parsePicture(data).value()

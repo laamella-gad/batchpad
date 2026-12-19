@@ -55,26 +55,26 @@ function part(data: List[Byte], start: Integer, count: Integer): List[Byte]
 
 { PC64 container: "C64File", $00, a 16 byte name, $00, record size. }
 export function isP00(data: List[Byte]): Boolean
-    return length(data) >= P00HeaderSize and part(data, 0, count: 8) = toBytes("C64File\0")
+    return data.length() >= P00HeaderSize and part(data, 0, count: 8) = "C64File\0".toBytes()
 
 { The name stored in a `.P00` header, without trailing padding, and the file after the
   header. }
 export function unwrapP00(data: List[Byte]): P00
     var name := part(data, 8, count: 16)
     let padding: List[Byte] := [32, 0, $A0]
-    while length(name) > 0 and name[length(name) - 1] in padding do
-        removeLast(var name)
-    let size := length(name)
+    while name.length() > 0 and name[name.length() - 1] in padding do
+        name.removeLast()
+    let size := name.length()
     var kind := ""
     if size >= 2 and name[size - 2] = 46 then
-        let letter := toUpperCase(ofBytes([name[size - 1]]))
+        let letter := ofBytes([name[size - 1]]).toUpperCase()
         if letter >= "A" and letter <= "I" then
             kind := letter
     return P00(
         name: ofBytes(name),
         kind: kind,
         header: part(data, 0, count: P00HeaderSize),
-        body: part(data, P00HeaderSize, count: length(data) - P00HeaderSize),
+        body: part(data, P00HeaderSize, count: data.length() - P00HeaderSize),
     )
 
 { --------------------------------------------------------------------------- .A }
@@ -82,14 +82,14 @@ export function unwrapP00(data: List[Byte]): P00
 { 127 sprites of 64 bytes after a 2 byte signature; the 64th byte is `000M CCCC`. Like both
   SpritePad and CharPad, this doesn't check the signature. }
 export function parseSeuckA(data: List[Byte]): Result[SpriteProject, String]
-    if length(data) <> SeuckASize then
-        return Err(wrongSize("sprite file", length(data), expected: SeuckASize))
+    if data.length() <> SeuckASize then
+        return Err(wrongSize("sprite file", data.length(), expected: SeuckASize))
     var p := importedSpd()
     for i := 0 to SpriteCount - 1 do
         var s := Sprite(attributes: seuckToSpritePad(data[2 + 64 * i + 63]))
         for j := 0 to 62 do
             s.data[j] := data[2 + 64 * i + j]
-        add(var p.sprites, s)
+        p.sprites.add(s)
     return Ok(p)
 
 function wrongSize(what: String, size: Integer, expected: Integer): String
@@ -102,7 +102,7 @@ export function toSeuckA(
     p: SpriteProject,
     var leftOut: List[String],
 ): Result[List[Byte], String]
-    let count := length(p.sprites)
+    let count := p.sprites.length()
     if count = 0 then
         return Err("a SEUCK sprite file needs a sprite")
     if count > SpriteCount then
@@ -110,16 +110,16 @@ export function toSeuckA(
     var data: List[Byte] := [66, 0]
     for s in p.sprites do
         for b in s.data do
-            add(var data, b)
-        add(var data, attributeByte(s, SpriteAttribStyle.Seuck))
-    while length(data) < SeuckASize do
-        add(var data, 0)
-    if any(iter(p.sprites), s => (s.attributes and $70) <> 0) then
-        add(var leftOut, "sprite expansion and overlay (SEUCK has no such bits)")
-    if length(p.tiles) > 0 then
-        add(var leftOut, "{length(p.tiles)} tile(s) (SEUCK sprites have none)")
-    if length(p.spriteAnims) > 0 or length(p.tileAnims) > 0 then
-        add(var leftOut, "animations")
+            data.add(b)
+        data.add(attributeByte(s, SpriteAttribStyle.Seuck))
+    while data.length() < SeuckASize do
+        data.add(0)
+    if p.sprites.any(s => (s.attributes and $70) <> 0) then
+        leftOut.add("sprite expansion and overlay (SEUCK has no such bits)")
+    if p.tiles.length() > 0 then
+        leftOut.add("{p.tiles.length()} tile(s) (SEUCK sprites have none)")
+    if p.spriteAnims.length() > 0 or p.tileAnims.length() > 0 then
+        leftOut.add("animations")
     return Ok(data)
 
 { --------------------------------------------------------------------------- .B }
@@ -140,8 +140,8 @@ export function parseSeuckB(
     data: List[Byte],
     sideways: Boolean := false,
 ): Result[Project, String]
-    if length(data) <> SeuckBSize then
-        return Err(wrongSize("background", length(data), expected: SeuckBSize))
+    if data.length() <> SeuckBSize then
+        return Err(wrongSize("background", data.length(), expected: SeuckBSize))
     var p := importedCtm()
     p.colouring := ColouringMethod.PerTile
     p.tileSystem := true
@@ -160,13 +160,13 @@ export function parseSeuckB(
         var t := Tile(cells: for c in cells do UInt16(c))
         let colour := data[coloursAt + i]
         t.colours[0] := if sideways then colour else colour and $0F
-        add(var p.tiles, t)
+        p.tiles.add(t)
     let charsAt := 2 + MapEnd - MapAt
     for i := 0 to CharCount - 1 do
         var c := CharDef()
         for j := 0 to 7 do
             c.data[j] := data[charsAt + 8 * i + j]
-        add(var p.chars, c)
+        p.chars.add(c)
     if sideways then
         { What CharPad 1.7 sets on loading one. }
         p.chipColours[0] := $0B
@@ -177,8 +177,8 @@ export function parseSeuckB(
 
 { Why `p` can't be a SEUCK background. }
 function problem(p: Project, sideways: Boolean): Option[String]
-    let tiles := length(p.tiles)
-    let chars := length(p.chars)
+    let tiles := p.tiles.length()
+    let chars := p.chars.length()
     if not p.tileSystem or tiles = 0 then
         return Some("a SEUCK background needs tiles (128, 5 x 5)")
     if p.tileWidth <> 5 or p.tileHeight <> 5 then
@@ -224,24 +224,24 @@ export function toSeuckB(
         return Err(message)
     var data: List[Byte] := for i := 1 to SeuckBSize do 0
     data[0] := 66
-    for k := 0 to length(p.map) - 1 do
+    for k := 0 to p.map.length() - 1 do
         data[2 + k] := Byte(p.map[mapPlace(k, sideways)])
-    for i := 0 to length(p.tiles) - 1 do
+    for i := 0 to p.tiles.length() - 1 do
         data[2 + TileColoursAt - MapAt + i] := p.tiles[i].colours[0]
         for j := 0 to TileCells - 1 do
             data[2 + TilesAt - MapAt + i * TileCells + j] := Byte(p.tiles[i].cells[j])
     let charsAt := 2 + MapEnd - MapAt
-    for i := 0 to length(p.chars) - 1 do
+    for i := 0 to p.chars.length() - 1 do
         for j := 0 to 7 do
             data[charsAt + 8 * i + j] := p.chars[i].data[j]
     let endAt := charsAt + CharCount * 8
     data[endAt] := $3F
     for i := 1 to 9 do
         data[endAt + i] := $FF
-    if any(iter(p.tiles), t => t.tag <> 0 or length(t.name) > 0) then
-        add(var leftOut, "tile tags and names")
-    if any(iter(p.chars), c => c.material <> 0) then
-        add(var leftOut, "char materials")
+    if p.tiles.any(t => t.tag <> 0 or t.name.length() > 0) then
+        leftOut.add("tile tags and names")
+    if p.chars.any(c => c.material <> 0) then
+        leftOut.add("char materials")
     return Ok(data)
 
 { ------------------------------------------------------------ .I, "save all data" }
@@ -252,15 +252,15 @@ function memory(data: List[Byte], start, stop: Integer): List[Byte]
 
 { The `.B` file inside a `.I` file, as a project. }
 export function parseSeuckIBackground(data: List[Byte]): Result[Project, String]
-    if length(data) <> SeuckISize then
-        return Err(wrongSize("\"save all data\" file", length(data), expected: SeuckISize))
+    if data.length() <> SeuckISize then
+        return Err(wrongSize("\"save all data\" file", data.length(), expected: SeuckISize))
     let low := concat([66, 0], memory(data, MapAt, MapEnd))
     return parseSeuckB(concat(low, memory(data, CharsAt, MemoryEnd)))
 
 { The `.A` file inside a `.I` file, as a project. }
 export function parseSeuckISprites(data: List[Byte]): Result[SpriteProject, String]
-    if length(data) <> SeuckISize then
-        return Err(wrongSize("\"save all data\" file", length(data), expected: SeuckISize))
+    if data.length() <> SeuckISize then
+        return Err(wrongSize("\"save all data\" file", data.length(), expected: SeuckISize))
     return parseSeuckA(concat([66, 0], memory(data, SpritesAt, SpritesAt + SpriteCount * 64)))
 
 { ----------------------------------------- putting sprites and a background in a game }
@@ -298,18 +298,18 @@ export function injectSeuck(
     var original := game
     if isP00(game) then
         let p := unwrapP00(game)
-        if p.kind <> "I" and length(p.body) <> SeuckISize then
+        if p.kind <> "I" and p.body.length() <> SeuckISize then
             let wanted := "not a SEUCK \"save all data\" (.I) file"
             return Err("the .P00 file holds '{p.name}', {wanted}")
         header := p.header
         original := p.body
-    let size := length(original)
+    let size := original.length()
     if size <> SeuckISize then
         return Err(wrongSize("\"save all data\" file", size, expected: SeuckISize))
-    if sprites is Some(a) and length(a) <> SeuckASize then
-        return Err(wrongSize("sprite file", length(a), expected: SeuckASize))
-    if background is Some(b) and length(b) <> SeuckBSize then
-        return Err(wrongSize("background", length(b), expected: SeuckBSize))
+    if sprites is Some(a) and a.length() <> SeuckASize then
+        return Err(wrongSize("sprite file", a.length(), expected: SeuckASize))
+    if background is Some(b) and b.length() <> SeuckBSize then
+        return Err(wrongSize("background", b.length(), expected: SeuckBSize))
     var body := original
     if sprites is Some(a) then
         copyTo(var body, SpritesAt, SpritesAt + SpriteCount * 64, source: a, at: 2)

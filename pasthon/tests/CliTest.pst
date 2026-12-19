@@ -33,17 +33,17 @@ function input(name: String): String
 
 { `name` in the test's folder `t`. }
 function at(t: Path, name: String): String
-    return toString(resolve(t, rest: name))
+    return t.resolve(rest: name).toString()
 
 { Runs batchpad with `args` in a child process, its output going to files in `t`. }
 unsafe function batchpad(t: Path, args: List[String]): Ran
-    let outPath := resolve(t, rest: ".stdout")
-    let errPath := resolve(t, rest: ".stderr")
+    let outPath := t.resolve(rest: ".stdout")
+    let errPath := t.resolve(rest: ".stderr")
     let pid := fork()
     if pid = 0 then
         let flags := CInt(1 + $40 + $200)  { O_WRONLY, O_CREAT, O_TRUNC }
-        let out := cOpen(toCString(toString(outPath)), flags, CInt($1A4))
-        let err := cOpen(toCString(toString(errPath)), flags, CInt($1A4))
+        let out := cOpen(outPath.toString().toCString(), flags, CInt($1A4))
+        let err := cOpen(errPath.toString().toCString(), flags, CInt($1A4))
         if out < 0 or err < 0 or dup2(out, fd2: CInt(1)) < 0 or dup2(err, fd2: CInt(2)) < 0 then
             cExit(CInt(127))
         cExit(CInt(runCommand(args)))
@@ -52,10 +52,10 @@ unsafe function batchpad(t: Path, args: List[String]): Ran
     assert waitpid(pid, addr(var status), options: CInt(0)) = pid
     let s := Integer(status)
     let code := if (s and $7F) = 0 then (s shr 8) and $FF else -(s and $7F)
-    let out := readWhole(toString(outPath)).value()
-    let err := ofBytes(readWhole(toString(errPath)).value())
-    _ := removeFile(outPath)
-    _ := removeFile(errPath)
+    let out := readWhole(outPath.toString()).value()
+    let err := ofBytes(readWhole(errPath.toString()).value())
+    _ := outPath.removeFile()
+    _ := errPath.removeFile()
     return Ran(code: code, out: out, err: err)
 
 { The exit code of batchpad with `args`. }
@@ -70,18 +70,18 @@ function text(r: Ran): String
     return ofBytes(r.out)
 
 function has(s, part: String): Boolean
-    return find(s, part: part) is Some(_)
+    return s.find(part: part) is Some(_)
 
 function bytesOf(name: String): List[Byte]
     return readWhole(name).value()
 
 function exists(name: String): Boolean
-    return isFile(path(name))
+    return path(name).isFile()
 
 unsafe procedure writeFile(name: String, data: List[Byte])
     let f := create(path(name)).value()
-    _ := writeBytes(f, data).value()
-    _ := close(f).value()
+    _ := f.writeBytes(data).value()
+    _ := f.close().value()
 
 function readCtm(name: String): Project
     return parseCtm(bytesOf(name)).value()
@@ -94,24 +94,24 @@ function slice(b: List[Byte], first, last: Integer): List[Byte]
     return for i := first to last do b[i]
 
 function startsWith(b, prefix: List[Byte]): Boolean
-    return length(b) >= length(prefix) and slice(b, 0, last: length(prefix) - 1) = prefix
+    return b.length() >= prefix.length() and slice(b, 0, last: prefix.length() - 1) = prefix
 
 function containsBytes(b, part: List[Byte]): Boolean
-    for i := 0 to length(b) - length(part) do
-        if slice(b, i, last: i + length(part) - 1) = part then
+    for i := 0 to b.length() - part.length() do
+        if slice(b, i, last: i + part.length() - 1) = part then
             return true
     return false
 
 { When `name` last changed. }
 function modified(name: String): Instant
-    return fileInfo(path(name)).value().modified
+    return path(name).fileInfo().value().modified
 
 { Sets when `name` last changed (and was last read) to `seconds` since 1970. }
 unsafe procedure setModified(name: String, seconds: Integer)
     var times: Array[Int64, 4] := filled(0)
     times[0] := Int64(seconds)
     times[2] := Int64(seconds)
-    assert utimes(toCString(name), cast[Pointer](addr(var times))) = 0
+    assert utimes(name.toCString(), cast[Pointer](addr(var times))) = 0
 
 function newFolder(): Path
     return tempDirectory().value()
@@ -120,16 +120,16 @@ function newFolder(): Path
 
 test "version and help"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let version := batchpad(t, ["--version"])
-    assert version.code = 0 and startsWith(text(version), prefix: "batchpad ")
+    assert version.code = 0 and text(version).startsWith(prefix: "batchpad ")
     let help := batchpad(t, ["--help"])
     assert help.code = 0
     assert has(text(help), "convert") and has(text(help), "import")
 
 test "usage errors exit with 2"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     assert code(t, []) = 2
     assert code(t, ["frob"]) = 2
     assert code(t, ["info"]) = 2
@@ -137,7 +137,7 @@ test "usage errors exit with 2"
 
 test "info"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let r := batchpad(t, ["info", input("spd2/tiles.spd")])
     assert r.code = 0
     let s := text(r)
@@ -148,14 +148,14 @@ test "info"
 
 test "input errors exit with 1"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     assert code(t, ["info", input("spd5/README.md")]) = 1
     assert code(t, ["info", at(t, "missing.ctm")]) = 1
     assert code(t, ["bin", input("spd5/sprites.spd"), "tiles={at(t, "s.bin")}"]) = 1
 
 test "convert"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     assert code(t, ["convert", src, at(t, "a.ctm"), "--to", "ctm7"]) = 0
     assert readCtm(at(t, "a.ctm")).version = 7
@@ -181,7 +181,7 @@ test "convert"
 
 test "headerless SPD"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("spd0/sprites.spd")
     let r := batchpad(t, ["info", src])
     assert r.code = 0 and has(text(r), "version: 0")
@@ -192,21 +192,21 @@ test "headerless SPD"
 
 test ".spr and .spr.inf"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("spr/sprites.spr")
     let r := batchpad(t, ["info", src])
     assert r.code = 0 and has(text(r), "version: -1")
     assert code(t, ["convert", src, at(t, "o.spd")]) = 0
-    assert length(readSpd(at(t, "o.spd")).sprites) = 6
+    assert readSpd(at(t, "o.spd")).sprites.length() = 6
     assert code(t, ["convert", input("spd5/sprites.spd"), at(t, "o.spr")]) = 0
     let inf := bytesOf(at(t, "o.spr.inf"))
-    assert length(inf) = 3
+    assert inf.length() = 3
     assert parseSpr(bytesOf(at(t, "o.spr")), inf: inf).value().version = SprVersion
     assert code(t, ["convert", src, "-", "--to", "spr"]) = 1
 
 test "Spritemate .spm"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("spm/sprites.spm")
     let r := batchpad(t, ["info", src])
     assert r.code = 0 and has(text(r), "sprites: 6")
@@ -220,7 +220,7 @@ test "Spritemate .spm"
 
 test "Tilemedo projects"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("tmd/multicolour.tmd")
     let r := batchpad(t, ["info", src])
     assert r.code = 0 and has(text(r), "triggerMap: true") and has(text(r), "tiles: 2")
@@ -236,7 +236,7 @@ test "Tilemedo projects"
 
 test "Petmate workspaces"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("petmate/screens.petmate")
     let r := batchpad(t, ["info", src])
     let s := text(r)
@@ -258,14 +258,14 @@ test "Petmate workspaces"
 
 test "Tiled maps"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("tiled/csv.tmx")
     let r := batchpad(t, ["info", src])
     assert r.code = 0 and has(text(r), "format: tiled") and has(text(r), "flippedCells: true")
     assert code(t, ["info", input("tiled/csv.json")]) = 0
     assert code(t, ["bin", src, "map={at(t, "t.bin")}", "map:sky={at(t, "t2.bin")}"]) = 0
     assert bytesOf(at(t, "t.bin")) = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    assert length(bytesOf(at(t, "t2.bin"))) = 12
+    assert bytesOf(at(t, "t2.bin")).length() = 12
     assert code(t, ["bin", src, "map={at(t, "t3.bin")}", "--set", "layer=sky"]) = 0
     assert bytesOf(at(t, "t3.bin")) = bytesOf(at(t, "t2.bin"))
     assert code(t, ["bin", src, "chars={at(t, "t4.bin")}"]) = 2
@@ -273,7 +273,7 @@ test "Tiled maps"
     assert code(t, ["bin", input("tiled/compressed.tmx"), "map={at(t, "t4.bin")}"]) = 1
     assert not exists(at(t, "t4.bin"))
     assert code(t, ["bin", input("tiled/external.tmx"), "tile-tags={at(t, "t5.bin")}"]) = 0
-    assert length(bytesOf(at(t, "t5.bin"))) = 16
+    assert bytesOf(at(t, "t5.bin")).length() = 16
     let objects := input("tiled/objects.tmx")
     let items := [
         "bin",
@@ -324,11 +324,11 @@ test "Tiled maps"
 
 test "CharPad C16 files"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let c16 := input("ctt9/text-mc-tiles.ctt")
     assert has(shown(t, ["info", c16]), "ctt")
     assert code(t, ["convert", c16, at(t, "c16.ctm")]) = 0
-    assert length(readCtm(at(t, "c16.ctm")).chars) > 0
+    assert readCtm(at(t, "c16.ctm")).chars.length() > 0
     assert code(t, ["convert", c16, at(t, "c16b.ctt")]) = 0
     assert bytesOf(at(t, "c16b.ctt")) = bytesOf(c16)
     assert code(t, ["convert", c16, at(t, "c16c.ctt"), "--to", "ctt8"]) = 0
@@ -343,7 +343,7 @@ test "CharPad C16 files"
 
 test "SEUCK files"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let a := input("seuck/sprites.A")
     let b := input("seuck/background.B")
     assert has(shown(t, ["info", a]), "sprites: 127")
@@ -361,11 +361,11 @@ test "SEUCK files"
     assert code(t, ["convert", input("ctm9/hirestext_perchar_notiles.ctm"), at(t, "x.B")]) = 1
     assert code(t, ["convert", b, at(t, "x.A")]) = 1
     assert code(t, ["bin", b, "chars={at(t, "ch.bin")}"]) = 0
-    assert length(bytesOf(at(t, "ch.bin"))) = 254 * 8
+    assert bytesOf(at(t, "ch.bin")).length() = 254 * 8
 
 test "SEUCK .P00 and .I files"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let sp := input("seuck/sprites.P00")
     let bp := input("seuck/background.P00")
     assert has(shown(t, ["info", sp]), "sprites: 127")
@@ -413,14 +413,14 @@ test "SEUCK .P00 and .I files"
 
 test "convert to spd3 and spd4"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     for v in [3, 4] do
         assert code(t, ["convert", input("spd5/tiles_anims.spd"), at(t, "v.spd"), "--to", "spd{v}"]) = 0
         assert readSpd(at(t, "v.spd")).version = v
 
 test "convert with --set"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("spd5/sprites.spd")
     assert code(t, ["convert", src, at(t, "a.spd"), "--to", "spd1", "--set", "bg=3", "--set", "mc2=12"]) = 0
     let p := readSpd(at(t, "a.spd"))
@@ -431,12 +431,12 @@ test "convert with --set"
 
 test "convert with --set tiles=off"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     assert code(t, ["convert", src, at(t, "flat.ctm"), "--set", "tiles=off"]) = 0
     let p := readCtm(at(t, "flat.ctm"))
     let q := readCtm(src)
-    assert not p.tileSystem and length(p.tiles) = 0
+    assert not p.tileSystem and p.tiles.length() = 0
     assert p.colouring = ColouringMethod.PerChar
     assert p.mapWidth = q.mapWidth * q.tileWidth and p.mapHeight = q.mapHeight * q.tileHeight
     { The colour of every char cell is the same as before. }
@@ -447,13 +447,13 @@ test "convert with --set tiles=off"
 
 test "convert warns about what is left out"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("spd5/tiles_anims.spd")
     let r := batchpad(t, ["convert", src, at(t, "w.spd"), "--to", "spd1"])
     assert r.code = 0 and exists(at(t, "w.spd"))
-    assert length(split(r.err, separator: "\n")) = 4, r.err
+    assert r.err.split(separator: "\n").length() = 4, r.err
     let first := "batchpad: {at(t, "w.spd")}: warning: left out the tiles (V1 has none)\n"
-    assert startsWith(r.err, prefix: first), r.err
+    assert r.err.startsWith(prefix: first), r.err
     let same := batchpad(t, ["convert", src, at(t, "w5.spd")])
     assert same.code = 0 and same.err = ""
     let quiet := batchpad(t, ["convert", src, at(t, "q.spd"), "--to", "spd1", "--quiet"])
@@ -464,7 +464,7 @@ test "convert warns about what is left out"
 
 test "unchanged output is not written again"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     let same := at(t, "same.ctm")
     assert code(t, ["convert", src, same]) = 0
@@ -478,17 +478,17 @@ test "unchanged output is not written again"
 
 test "bin"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     assert code(t, ["bin", src, "chars={at(t, "chars.bin")}", "map={at(t, "map.bin")}"]) = 0
-    assert length(bytesOf(at(t, "chars.bin"))) = 6 * 8
+    assert bytesOf(at(t, "chars.bin")).length() = 6 * 8
     assert bytesOf(at(t, "map.bin")) = [1, 2, 3, 1, 2, 3, 2, 3, 1, 2, 3, 1, 0, 1, 0, 1, 0, 1]
     let area := batchpad(t, ["bin", src, "map=-", "--area", "1,1,2,2"])
     assert area.code = 0 and area.out = [3, 1, 1, 0]
 
 test "bin load addresses"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     let args := [
         "bin",
@@ -507,7 +507,7 @@ test "bin load addresses"
 
 test "bin argument errors"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     let x := at(t, "x.bin")
     assert code(t, ["bin", src]) = 2
@@ -520,7 +520,7 @@ test "bin argument errors"
 
 test "bin writes nothing when one part fails"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     assert code(t, ["bin", src, "chars={at(t, "y.bin")}", "map-lo={at(t, "z.bin")}"]) = 1
     assert not exists(at(t, "y.bin"))
@@ -530,14 +530,14 @@ test "bin writes nothing when one part fails"
 
 test "bin sub-maps"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/hiresbitmap_perchar.ctm")  { 6 x 3 map, 3 x 2 grid }
     assert code(t, ["bin", src, "submaps={at(t, "all.bin")}", "submaps={at(t, "room_\{y}_\{x}.prg")}@$c000"]) = 0
     let all := bytesOf(at(t, "all.bin"))
-    assert length(all) = 12
+    assert all.length() = 12
     let room := bytesOf(at(t, "room_0_1.prg"))
     assert slice(bytesOf(at(t, "room_0_0.prg")), 0, last: 1) = [0, $C0]
-    assert length(room) = 2 + 6
+    assert room.length() = 2 + 6
     assert slice(all, 6, last: 11) = slice(room, 2, last: 7)
     assert not exists(at(t, "room_1_0.prg"))
     assert code(t, ["bin", src, "submaps={at(t, "room_\{y}.bin")}"]) = 2
@@ -550,7 +550,7 @@ test "bin sub-maps"
 
 test "bin colour map"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let hires := input("ctm9/hirestext_perchar_notiles.ctm")
     let blue := ["bin", hires, "--set", "colouring=project", "--set", "colour=6", "colour-map={at(t, "blue.bin")}"]
     assert code(t, blue) = 0
@@ -559,13 +559,13 @@ test "bin colour map"
     assert bytesOf(at(t, "plain.bin")) = [2, 5, 7, $0D, $0E, 1, $0E, $0D, 7, 5, 2, 1]
     assert code(t, ["bin", input("ctm9/mctext_pertile.ctm"), "colour-map={at(t, "tiles.bin")}"]) = 0
     let tiles := bytesOf(at(t, "tiles.bin"))
-    assert length(tiles) = 12 * 6
+    assert tiles.length() = 12 * 6
     assert slice(tiles, 0, last: 11) = [$0A, $0A, $0D, $0D, $0F, $0F, $0A, $0A, $0D, $0D, $0F, $0F]
     assert code(t, ["bin", input("spd5/tiles_anims.spd"), "colour-map={at(t, "x.bin")}"]) = 1
 
 test "asm"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let pertile := input("ctm9/mctext_pertile.ctm")
     let r := batchpad(t, [
         "asm",
@@ -602,7 +602,7 @@ test "asm"
 
 test "c"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let r := batchpad(t, [
         "c",
         input("ctm9/mctext_pertile.ctm"),
@@ -637,7 +637,7 @@ test "c"
 
 test "png"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     assert code(t, ["png", src, "map", "-o", at(t, "map.png"), "--scale", "2"]) = 0
     let png := bytesOf(at(t, "map.png"))
@@ -646,8 +646,8 @@ test "png"
     assert slice(png, 16, last: 23) = [0, 0, 0, $C0, 0, 0, 0, $60]
     let sprites := batchpad(t, ["png", input("spd5/sprites.spd"), "sprites", "--columns", "3"])
     assert sprites.code = 0 and startsWith(sprites.out, [$89, 80, 78, 71])
-    let pal := join(for i := 0 to 15 do "#{toHex(i, digits: 2)}0000\n")
-    writeFile(at(t, "red.pal"), toBytes(pal))
+    let pal := (for i := 0 to 15 do "#{i.toHex(digits: 2)}0000\n").join()
+    writeFile(at(t, "red.pal"), pal.toBytes())
     assert code(t, ["png", src, "chars", "--palette", at(t, "red.pal"), "-o", at(t, "red.png")]) = 0
     assert containsBytes(bytesOf(at(t, "red.png")), [0, 0, 0, 1, 0, 0])
     assert code(t, ["png", src, "chars", "--palette", at(t, "nope.pal")]) = 1
@@ -657,18 +657,18 @@ test "png"
 
 test "bmp"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     assert code(t, ["bmp", src, "map", "-o", at(t, "map.bmp"), "--scale", "2"]) = 0
     let bmp := bytesOf(at(t, "map.bmp"))
-    assert startsWith(bmp, [66, 77]) and length(bmp) = 14 + 40 + 64 + 192 * 96  { "BM" }
+    assert startsWith(bmp, [66, 77]) and bmp.length() = 14 + 40 + 64 + 192 * 96  { "BM" }
     assert slice(bmp, 18, last: 25) = [$C0, 0, 0, 0, $60, 0, 0, 0]
     assert code(t, ["bmp", src, "chars", "--palette", at(t, "nope.pal")]) = 1
     assert code(t, ["bmp", src, "chars", "--scale", "0"]) = 2
 
 test "fromimage"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let colours := ["--set", "mode=multicolour", "--set", "bg0=6", "--set", "bg1=11", "--set", "bg2=12"]
     let mc := input("bmp/mc24.bmp")
     assert code(t, concat(["fromimage", mc, "-o", at(t, "pic.ctm")], colours)) = 0
@@ -680,7 +680,7 @@ test "fromimage"
     assert code(t, concat(["fromimage", at(t, "pic.bmp"), "-o", at(t, "pic2.ctm")], colours)) = 0
     assert readCtm(at(t, "pic2.ctm")) = p
     assert code(t, ["fromimage", input("bmp/sprites.bmp"), "-o", at(t, "pic.spd")]) = 0
-    assert length(readSpd(at(t, "pic.spd")).sprites) = 6
+    assert readSpd(at(t, "pic.spd")).sprites.length() = 6
     assert code(t, ["fromimage", mc, "-o", at(t, "pic.xyz")]) = 2
     assert code(t, ["fromimage", mc, "-o", at(t, "pic.ctm"), "--set", "tiles=off"]) = 1
     assert code(t, ["fromimage", mc, "-o", at(t, "pic.ctm"), "--set", "mode=ecm"]) = 1
@@ -693,7 +693,7 @@ test "fromimage"
     assert code(t, ["convert", orig, at(t, "ts.tmx")]) = 0
     assert code(t, concat(["fromimage", at(t, "ts.png"), "-o", at(t, "ts.ctm"), "--tiles", "2x2"], colours)) = 0
     let ts := readCtm(at(t, "ts.ctm"))
-    assert ts.tileSystem and length(ts.tiles) = 4 and ts.tileWidth = 2 and ts.mapWidth = 4
+    assert ts.tileSystem and ts.tiles.length() = 4 and ts.tileWidth = 2 and ts.mapWidth = 4
     assert code(t, ["convert", at(t, "ts.tmx"), at(t, "ts2.ctm"), "--base", at(t, "ts.ctm")]) = 0
     assert preview(readCtm(at(t, "ts2.ctm")), "map", columns: 0) = preview(readCtm(orig), "map", columns: 0)
     assert code(t, ["fromimage", at(t, "ts.png"), "-o", at(t, "ts.ctm"), "--tiles", "3x1"]) = 1
@@ -702,7 +702,7 @@ test "fromimage"
 
 test "gif"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("spd5/tiles_anims.spd")
     let gif89a: List[Byte] := [71, 73, 70, 56, 57, 97]
     assert code(t, ["gif", src, "--anim", "0", "-o", at(t, "a.gif"), "--scale", "2"]) = 0
@@ -721,11 +721,11 @@ test "gif"
 
 test "stats"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     let r := batchpad(t, ["stats", src])
     assert r.code = 0
-    assert startsWith(text(r), prefix: "Char usage of mctext_pertile.ctm\n6 chars, 1 not used\n")
+    assert text(r).startsWith(prefix: "Char usage of mctext_pertile.ctm\n6 chars, 1 not used\n")
     let tiles := batchpad(t, ["stats", src, "--of", "tiles", "--eol", "crlf"])
     assert tiles.code = 0 and has(text(tiles), "   3       4  bands\r\n")
     assert code(t, ["stats", src, "--of", "sprites"]) = 2
@@ -734,7 +734,7 @@ test "stats"
 
 test "import"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let src := input("ctm9/mctext_pertile.ctm")
     let ic := "chars={at(t, "ic.bin")}"
     let it := "tiles={at(t, "it.bin")}"
@@ -757,14 +757,14 @@ test "import"
 
 test "import sprites, load address"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let sprite := concat(concat([0, $20], for i := 1 to 62 do Byte(5)), [0, $11])
     writeFile(at(t, "sp.bin"), sprite)
     let sp := "sprites={at(t, "sp.bin")}"
     { 66 bytes: 2 mod 64, so detect skips the address and reports it }
     let r := batchpad(t, ["import", "-o", at(t, "imp.spd"), sp])
     assert r.code = 0 and has(r.err, "load address $2000"), r.err
-    assert length(readSpd(at(t, "imp.spd")).sprites) = 1
+    assert readSpd(at(t, "imp.spd")).sprites.length() = 1
     assert code(t, ["import", "-o", at(t, "imp2.spd"), "--load-address", "none", sp]) = 1
     assert not exists(at(t, "imp2.spd"))
     assert code(t, ["import", "-o", at(t, "imp3.spd"), "--sprite-attribs", "seuck", sp]) = 0
@@ -772,7 +772,7 @@ test "import sprites, load address"
 
 test "import argument errors"
     let t := newFolder()
-    defer _ := removeTree(t)
+    defer _ := t.removeTree()
     let x := at(t, "x.ctm")
     let ic := at(t, "ic.bin")
     { The parts are read in turn, so `chars` given twice needs the first one to be there. }

@@ -34,7 +34,7 @@ const
     TileNames = ["empty", "solid", "box", "bands"]
 
 function fileBytes(name: String): List[Byte]
-    return readAllBytes(open(path("../../tests/files/{name}.ctm")).value()).value()
+    return open(path("../../tests/files/{name}.ctm")).value().readAllBytes().value()
 
 function project(name: String): Project
     return parseCtm(fileBytes(name)).value()
@@ -74,15 +74,15 @@ function small(): Project
     return p
 
 procedure checkChars(p: Project)
-    assert length(p.chars) = 6
-    for i := 0 to length(p.chars) - 1 do
+    assert p.chars.length() = 6
+    for i := 0 to p.chars.length() - 1 do
         assert (for b in p.chars[i].data do Integer(b)) = CharData[i], "char {i}"
         assert Integer(p.chars[i].material) = i, "char {i}"
 
 procedure checkTiles(p: Project)
     assert p.tileSystem
     assert p.tileWidth = 2 and p.tileHeight = 2
-    assert length(p.tiles) = 4
+    assert p.tiles.length() = 4
     assert p.tiles[3].cells = [5, 2, 2, 5]
     for i := 0 to 3 do
         assert ofBytes(p.tiles[i].name) = TileNames[i]
@@ -92,7 +92,7 @@ procedure checkTiles(p: Project)
 
 procedure checkNoTiles(p: Project)
     assert not p.tileSystem
-    assert length(p.tiles) = 0
+    assert p.tiles.length() = 0
     assert p.mapWidth = 6 and p.mapHeight = 2
     assert (for c in p.map do Integer(c)) = CharMap
 
@@ -102,7 +102,7 @@ function charColours(p: Project): List[Byte]
 
 { Every colour of every tile: the first is the colour RAM colour. }
 function tileColours(p: Project): List[List[Byte]]
-    return for t in p.tiles do collect(iter(t.colours))
+    return for t in p.tiles do t.colours.collect()
 
 function words(values: List[Integer]): List[Byte]
     return for v in values for i := 0 to 1 do Byte((v shr (8 * i)) and $FF)
@@ -138,12 +138,12 @@ function again(p: Project, version: Integer): Project
     return parseCtm(written(p, version)).value()
 
 function first(data: List[Byte], count: Integer): List[Byte]
-    return collect(take(iter(data), count))
+    return data.take(count).collect()
 
 { The names of the .ctm files in tests/files/`folder`. }
 unsafe function ctmNames(folder: String): List[String]
-    let names := listDirectory(path("../../tests/files/{folder}")).value()
-    return for n in names do if endsWith(n, suffix: ".ctm") then n
+    let names := path("../../tests/files/{folder}").listDirectory().value()
+    return for n in names do if n.endsWith(suffix: ".ctm") then n
 
 { The V7 file `name` as the project a version without tile tags and names, and without
   $d024, holds. }
@@ -151,7 +151,7 @@ function fromV7(name: String, version: Integer): Project
     var p := project("ctm7/{name}")
     p.version := version
     p.chipColours[3] := 0
-    for i := 0 to length(p.tiles) - 1 do
+    for i := 0 to p.tiles.length() - 1 do
         p.tiles[i].tag := 0
         p.tiles[i].name := []
     return p
@@ -161,8 +161,8 @@ unsafe function tempFolder(): Path
     return tempDirectory().value()
 
 unsafe procedure removeFolder(dir: Path, file: String)
-    _ := removeFile(path(file))
-    _ := removeDirectory(dir)
+    _ := path(file).removeFile()
+    _ := dir.removeDirectory()
 
 { 3 chars and 2 tiles of 2 x 2 in a 2 x 1 map, for `withoutTiles`. }
 function tiled(colouring: ColouringMethod): Project
@@ -181,10 +181,10 @@ function tiled(colouring: ColouringMethod): Project
     for i := 0 to 2 do
         var c := CharDef(material: Byte(i))
         c.colours[0] := Byte(i + 1)
-        add(var p.chars, c)
-    var a := Tile(cells: [0, 1, 2, 0], tag: 3, name: toBytes("a"))
+        p.chars.add(c)
+    var a := Tile(cells: [0, 1, 2, 0], tag: 3, name: "a".toBytes())
     a.colours[0] := 9
-    var b := Tile(cells: [1, 1, 0, 2], name: toBytes("b"))
+    var b := Tile(cells: [1, 1, 0, 2], name: "b".toBytes())
     b.colours[0] := 10
     p.tiles := [a, b]
     return p
@@ -197,17 +197,17 @@ test "writing a file that was read gives the same bytes"
     { Every V7 and V9 file is one of them. }
     for folder in ["ctm7", "ctm9"] do
         let names := ctmNames(folder)
-        assert length(names) = (if folder = "ctm7" then 4 else 6)
+        assert names.length() = (if folder = "ctm7" then 4 else 6)
         for n in names do
-            assert "{folder}/{slice(n, 0, byteLength(n) - 4)}" in WholeFiles, n
+            assert "{folder}/{n.slice(0, n.byteLength() - 4)}" in WholeFiles, n
 
 test "V9 multicolour text, per tile"
     let p := project("ctm9/mctext_pertile")
     assert p.displayMode = DisplayMode.MulticolourText
     assert p.colouring = ColouringMethod.PerTile
     assert p.flexiGrid = FlexiGrid(width: 10, height: 10, settings: $40)
-    assert collect(iter(p.chipColours)) = [6, 11, 12, 0]
-    assert collect(iter(p.colours)) = [14, 0, 0]
+    assert p.chipColours.collect() = [6, 11, 12, 0]
+    assert p.colours.collect() = [14, 0, 0]
     checkChars(p)
     checkTiles(p)
     assert tileColours(p) = [[9, 0, 0], [10, 0, 0], [13, 0, 0], [15, 0, 0]]
@@ -243,9 +243,9 @@ test "version 82 is V8"
 
 test "read errors say where"
     let data := fileBytes("ctm9/mctext_pertile")
-    let size := length(data)
+    let size := data.length()
     assert parseCtm([1, 2, 3, 4]) = Err("not a CharPad project (no CTM signature) at offset 0")
-    let cut := collect(take(iter(data), size - 1))
+    let cut := data.take(size - 1).collect()
     assert parseCtm(cut) = Err("unexpected end of file at offset {size - 1}")
     assert parseCtm(concat(data, [0])) = Err("1 bytes after the map at offset {size}")
     var other := data
@@ -283,17 +283,17 @@ test "projects that don't hold together are refused"
     p.chars := []
     assert refusal(p, 9) = "no chars"
     p := small()
-    removeLast(var p.map)
+    p.map.removeLast()
     assert refusal(p, 9) = "map has 5 cells, not 3 x 2"
     p := small()
-    removeLast(var p.tiles[1].cells)
+    p.tiles[1].cells.removeLast()
     assert refusal(p, 9) = "tile 1 has 3 cells, not 4"
     p := small()
     p.tiles := []
     assert refusal(p, 9) = "the tile system is on, but there are no tiles"
     p := small()
     p.ted := true
-    assert startsWith(refusal(p, 9), prefix: "the project has TED colours")
+    assert refusal(p, 9).startsWith(prefix: "the project has TED colours")
     assert refusal(small(), 10) = "writing CTM version 10 is not supported yet"
 
 test "modes and projects a version can't hold are refused"
@@ -314,7 +314,7 @@ test "what doesn't fit is left out, with a line for each"
     p.flexiGrid := FlexiGrid(width: 1, height: 1, settings: $80)
     p.chipColours[3] := 1
     p.tiles[0].tag := 7
-    p.tiles[0].name := toBytes(repeated("x", 40))
+    p.tiles[0].name := "x".repeated(40).toBytes()
     p.tiles[1].name := [65, 0, 66]
     p.chars[0].material := 16
     assert leftOutOf(p, 9) = ["the end of 2 tile names (past 32 chars or a 0 byte)"]
@@ -328,7 +328,7 @@ test "what doesn't fit is left out, with a line for each"
         "2 tile names (V5 has none)",
     ]
     let back := parseCtm(written(p, 9)).value()
-    assert length(back.tiles[0].name) = 32
+    assert back.tiles[0].name.length() = 32
     assert back.tiles[1].name = [65]
 
 test "chars, tile cells and map cells past the limits are cut"
@@ -346,7 +346,7 @@ test "chars, tile cells and map cells past the limits are cut"
         "map cells past 65535 x 65535 (the map is 65537 x 2)",
     ]
     let back := parseCtm(written(p, 9)).value()
-    assert length(back.chars) = 65536
+    assert back.chars.length() = 65536
     assert back.tileWidth = 255 and back.tiles[0].cells[254] = 254
     assert back.mapWidth = 65535 and back.map[65534] = 0 and back.map[65535] = 1
 
@@ -383,15 +383,15 @@ test "V1: bigger tiles are cut, copies go back to their shapes"
     p.chars := for i := 0 to 299 do CharDef()
     for i := 0 to 299 do
         p.chars[i].data[i mod 2] := Byte(i div 2 + 1)
-    assert endsWith(refusal(p, 1), suffix: "tile cells use more than 256 shapes")
+    assert refusal(p, 1).endsWith(suffix: "tile cells use more than 256 shapes")
 
 test "without tiles: a char of two colours gets a copy"
     let p := withoutTiles(small()).value()
-    assert not p.tileSystem and length(p.tiles) = 0
+    assert not p.tileSystem and p.tiles.length() = 0
     assert p.colouring = ColouringMethod.PerChar
     assert p.mapWidth = 6 and p.mapHeight = 4
     assert (for c in p.chars do c.colours[0]) = [5, 5, 6]
-    assert collect(take(iter(p.map), 12)) = [0, 1, 2, 2, 0, 1, 1, 0, 2, 2, 1, 0]
+    assert p.map.take(12).collect() = [0, 1, 2, 2, 0, 1, 1, 0, 2, 2, 1, 0]
     assert p.chars[2].material = 1
 
 test "without tiles: the flexi-grid goes to chars, bad numbers are errors"
@@ -457,10 +457,10 @@ test "V9 multicolour text, per char, values above 255"
     let p := project("ctm9/mctext_perchar_big")
     assert p.displayMode = DisplayMode.MulticolourText
     assert p.colouring = ColouringMethod.PerChar
-    assert length(p.chars) = 300
+    assert p.chars.length() = 300
     assert p.chars[299].material = 11
     assert p.chars[299].colours[0] = 11
-    assert length(p.tiles) = 261
+    assert p.tiles.length() = 261
     assert p.tiles[100].cells = [0, 1, 2]
     assert p.tiles[260].tag = 4
     assert ofBytes(p.tiles[260].name) = "t260"
@@ -491,7 +491,7 @@ test "V9 read errors"
 test "writing a CTM file with writeOutputs reads back the same"
     let p := project("ctm9/mctext_pertile")
     let dir := tempFolder()
-    let name := "{resolve(dir, rest: "batchpad_tctm.ctm")}"
+    let name := "{dir.resolve(rest: "batchpad_tctm.ctm")}"
     assert writeOutputs([Output(path: name, data: written(p, 9))], always: true) is Ok(_)
     assert parseCtm(readWhole(name).value()) = Ok(p)
     removeFolder(dir, name)
@@ -505,31 +505,31 @@ test "V9 writer errors"
     q.tiles := []
     assert refused(q, 9)
     q := p
-    add(var q.tiles[2].cells, 0)
+    q.tiles[2].cells.add(0)
     assert refused(q, 9)
     q := p
-    add(var q.map, 0)
+    q.map.add(0)
     assert refused(q, 9)
     assert refused(p, 1)
 
 test "V9 writer leaves out what doesn't fit"
     let p := project("ctm9/mctext_pertile")
     var q := p
-    q.tiles[0].name := toBytes(repeated("x", 33))
+    q.tiles[0].name := "x".repeated(33).toBytes()
     q.tiles[1].name := [97, 98, 0, 99, 100]
     q.keyMap := 16
     let r := again(q, 9)
-    assert ofBytes(r.tiles[0].name) = repeated("x", 32)
+    assert ofBytes(r.tiles[0].name) = "x".repeated(32)
     assert ofBytes(r.tiles[1].name) = "ab"
     assert r.keyMap = 0
     q := p
     q.tileSystem := false
     q.mapWidth := 6
     q.mapHeight := 3
-    assert length(again(q, 9).tiles) = 0
+    assert again(q, 9).tiles.length() = 0
     q := p
     q.tileHeight := 256
-    for i := 0 to length(q.tiles) - 1 do
+    for i := 0 to q.tiles.length() - 1 do
         q.tiles[i].cells := for k := 1 to 2 * 256 do UInt16(0)
     q.tiles[0].cells[3] := 5
     q.mapWidth := 65536
@@ -537,14 +537,14 @@ test "V9 writer leaves out what doesn't fit"
     q.map := for k := 1 to 65536 do UInt16(0)
     q.map[1] := 2
     let c := again(q, 9)
-    assert c.tileHeight = 255 and length(c.tiles[0].cells) = 510 and c.tiles[0].cells[3] = 5
-    assert c.mapWidth = 65535 and length(c.map) = 65535 and c.map[1] = 2
+    assert c.tileHeight = 255 and c.tiles[0].cells.length() = 510 and c.tiles[0].cells[3] = 5
+    assert c.mapWidth = 65535 and c.map.length() = 65535 and c.map[1] = 2
 
 test "V9 writer says what it leaves out"
     let p := project("ctm9/mctext_pertile")
     assert leftOutOf(p, 9) = []
     var q := p
-    q.tiles[0].name := toBytes(repeated("x", 33))
+    q.tiles[0].name := "x".repeated(33).toBytes()
     q.keyMap := 16
     assert leftOutOf(q, 9) = [
         "the end of 1 tile name (past 32 chars or a 0 byte)",
@@ -578,7 +578,7 @@ test "V8: version byte 82 is V8 too"
 
 test "V8 values above 255"
     let p := project("ctm8/mctext_perchar_big")
-    assert length(p.chars) = 300 and length(p.tiles) = 261
+    assert p.chars.length() = 300 and p.tiles.length() = 261
     assert p.map[37] = 259
 
 test "V8: same project as V9, apart from the version and what V8 lacks"
@@ -591,9 +591,9 @@ test "V8: same project as V9, apart from the version and what V8 lacks"
 
 test "V8: writing gives back the same bytes, except version 82"
     let names := ctmNames("ctm8")
-    assert length(names) = 3
+    assert names.length() = 3
     for n in names do
-        let name := "ctm8/{slice(n, 0, byteLength(n) - 4)}"
+        let name := "ctm8/{n.slice(0, n.byteLength() - 4)}"
         var data := fileBytes(name)
         data[3] := 8
         assert written(project(name), 8) = data, name
@@ -632,7 +632,7 @@ test "V5 multicolour text, per tile"
     assert p.colouring = ColouringMethod.PerTile
     assert p.chipColours = [6, 11, 12, 0]
     assert p.colours = [14, 0, 0]
-    assert length(p.tiles) = 4 and p.tiles[3].cells = [5, 2, 2, 5]
+    assert p.tiles.length() = 4 and p.tiles[3].cells = [5, 2, 2, 5]
     assert tileColours(p) = [[9, 0, 0], [10, 0, 0], [13, 0, 0], [15, 0, 0]]
 
 test "V5 hires text, per char, no tiles"
@@ -648,9 +648,9 @@ test "V5 expanded char set: the tile data is left out"
     assert p.displayMode = DisplayMode.MulticolourText
     assert p.colouring = ColouringMethod.PerProject
     assert p.colours = [7, 0, 0]
-    assert length(p.chars) = 8
+    assert p.chars.length() = 8
     assert p.tileWidth = 2 and p.tileHeight = 2
-    assert length(p.tiles) = 2
+    assert p.tiles.length() = 2
     assert p.tiles[0].cells = [0, 1, 2, 3]
     assert p.tiles[1].cells = [4, 5, 6, 7]
     assert p.mapWidth = 3 and p.mapHeight = 2
@@ -694,9 +694,9 @@ test "V1 multicolour text, per project"
     assert p.colouring = ColouringMethod.PerProject
     assert p.chipColours = [6, 11, 12, 0]
     assert p.colours = [14, 0, 0]
-    assert length(p.chars) = 4
+    assert p.chars.length() = 4
     assert p.chars[1].data = [$55, $AA, $55, $AA, $55, $AA, $55, $AA]
-    assert p.tileWidth = 4 and p.tileHeight = 4 and length(p.tiles) = 2
+    assert p.tileWidth = 4 and p.tileHeight = 4 and p.tiles.length() = 2
     assert p.tiles[1].cells = [3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0]
     assert p.mapWidth = 3 and p.mapHeight = 2
     assert p.map = [0, 1, 1, 1, 0, 0]
@@ -711,18 +711,18 @@ test "V1 hires text, per tile"
 test "V1: colour per tile cell becomes colour per char, with copies"
     let p := project("ctm1/mctext_pertilecell")
     assert p.colouring = ColouringMethod.PerChar
-    assert length(p.chars) = 6
+    assert p.chars.length() = 6
     assert charColours(p) = [1, 2, 9, 1, 7, 9]
     assert p.chars[4].data = p.chars[2].data and p.chars[5].data = p.chars[1].data
-    assert collect(take(iter(p.tiles[0].cells), 4)) = [0, 1, 2, 3]
-    assert collect(take(iter(p.tiles[1].cells), 4)) = [3, 4, 5, 0]
+    assert p.tiles[0].cells.take(4).collect() = [0, 1, 2, 3]
+    assert p.tiles[1].cells.take(4).collect() = [3, 4, 5, 0]
 
 test "V1: the copies of a colour per char are written as chars of their own"
     { The file has 4 chars and a colour per tile cell; we read 6 chars and write 6, which
       reads as the same project. }
     let p := project("ctm1/mctext_pertilecell")
     let data := written(p, 1)
-    assert length(data) = length(fileBytes("ctm1/mctext_pertilecell")) + 2 * 8
+    assert data.length() = fileBytes("ctm1/mctext_pertilecell").length() + 2 * 8
     assert parseCtm(data) = Ok(p)
 
 test "V1: the copies go back to their shapes past 256 chars"
@@ -733,16 +733,16 @@ test "V1: the copies go back to their shapes past 256 chars"
         var c := extra
         c.data[0] := Byte(i + 1)
         c.data[1] := $77
-        insert(var p.chars, 4, c)
-    for t := 0 to length(p.tiles) - 1 do
-        for i := 0 to length(p.tiles[t].cells) - 1 do
+        p.chars.insert(4, c)
+    for t := 0 to p.tiles.length() - 1 do
+        for i := 0 to p.tiles[t].cells.length() - 1 do
             if p.tiles[t].cells[i] >= 4 then
                 inc(var p.tiles[t].cells[i], 252)
-    assert length(p.chars) = 258
+    assert p.chars.length() = 258
     let q := again(p, 1)
     { 256 shapes, and the two copies read again }
-    assert length(q.chars) = 258
-    assert collect(take(iter(q.tiles[1].cells), 4)) = [3, 256, 257, 0]
+    assert q.chars.length() = 258
+    assert q.tiles[1].cells.take(4).collect() = [3, 256, 257, 0]
 
 test "V4 to V1: only 4 x 4 tiles, no materials"
     assert refused(project("ctm9/mctext_pertile"), 1)
@@ -755,7 +755,7 @@ test "V1: bigger tiles are cut"
     var p := project("ctm1/mctext_project")
     p.tileWidth := 5
     p.tileHeight := 4
-    for i := 0 to length(p.tiles) - 1 do
+    for i := 0 to p.tiles.length() - 1 do
         let cells := p.tiles[i].cells
         p.tiles[i].cells := for y := 0 to 3 for x := 0 to 4 do cells[y * 4 + min(x, 3)]
     assert leftOutOf(p, 1) = ["tile cells past 4 x 4 (V1 has 4 x 4 tiles; the tiles are 5 x 4)"]
@@ -794,10 +794,10 @@ test "V4 to V2 and back"
 test "V2: tile colours are cut to the low nibble, method 2 is an error"
     var data := fileBytes("ctm2/mctext_pertile")
     let p := project("ctm2/mctext_pertile")
-    data[length(data) - p.mapWidth * p.mapHeight - length(p.tiles)] := $1B
+    data[data.length() - p.mapWidth * p.mapHeight - p.tiles.length()] := $1B
     assert parseCtm(data).value().tiles[0].colours[0] = $0B
     data[8] := 2
-    assert parseCtm(first(data, length(data) - 1)) is Err(_)
+    assert parseCtm(first(data, data.length() - 1)) is Err(_)
     data[8] := 3
     assert parseCtm(data) is Err(_)
 
@@ -819,12 +819,12 @@ test "V3: same project as V4, apart from the version"
         let p := project("ctm3/{name}")
         assert p.version = 3, name
         assert p.tiles = q.tiles and p.map = q.map and p.colouring = q.colouring, name
-        assert length(p.chars) = length(q.chars), name
+        assert p.chars.length() = q.chars.length(), name
         var used := for _ in p.chars do false
         for t in p.tiles do
             for c in t.cells do
                 used[Integer(c)] := true
-        for i := 0 to length(p.chars) - 1 do
+        for i := 0 to p.chars.length() - 1 do
             assert p.chars[i].data = q.chars[i].data, name
             { V3 has no attribute byte per char, only per tile cell. }
             if used[i] then
@@ -845,13 +845,13 @@ test "V4 to V3 and back"
 test "V3: square tiles only"
     var p := project("ctm3/mctext_pertile")
     p.tileHeight := 3
-    for i := 0 to length(p.tiles) - 1 do
+    for i := 0 to p.tiles.length() - 1 do
         let cells := p.tiles[i].cells
         p.tiles[i].cells := concat(cells, [cells[0], cells[1]])
     assert leftOutOf(p, 3) = ["tile cells past 2 x 2 (V3 has square tiles; the tiles are 2 x 3)"]
     let q := again(p, 3)
     assert q.tileWidth = 2 and q.tileHeight = 2
-    assert q.tiles[1].cells = collect(take(iter(p.tiles[1].cells), 4))
+    assert q.tiles[1].cells = p.tiles[1].cells.take(4).collect()
 
 test "V3 errors and refusals"
     let data := fileBytes("ctm3/mctext_pertile")
@@ -875,7 +875,7 @@ test "V4: per tile cell colours become per char, with copies"
     let p := project("ctm4/hires_pertilecell")
     assert p.displayMode = DisplayMode.HiresText
     assert p.colouring = ColouringMethod.PerChar
-    assert length(p.chars) = 7
+    assert p.chars.length() = 7
     assert (for b in p.chars[6].data do Integer(b)) = CharData[5]
     assert p.chars[6].material = 5
     { Tile n has colour n + 1, except the first cell of tile 3: 5. }
@@ -887,8 +887,8 @@ test "V4: per tile cell colours become per char, with copies"
 
 test "V4 expanded char set"
     let p := project("ctm4/mctext_expanded")
-    assert length(p.chars) = 8
-    assert length(p.tiles) = 2
+    assert p.chars.length() = 8
+    assert p.tiles.length() = 2
     assert p.tiles[1].cells = [4, 5, 6, 7]
     assert p.map = [0, 1, 1, 1, 0, 0]
     assert p.chars[7].material = 7
@@ -921,7 +921,7 @@ test "V4 errors and refusals"
     assert refused(p, 4)
     p := project("ctm7/mctext_pertile")
     for i := 1 to 253 do
-        add(var p.tiles, p.tiles[0])
+        p.tiles.add(p.tiles[0])
     assert refused(p, 4)
 
 { ------------------------------------------------------------------------------- V6 }
@@ -1063,8 +1063,8 @@ test "V7 writer errors"
 test "without tiles: chars of one colour stay, the map is by chars"
     let p := withoutTiles(tiled(ColouringMethod.PerProject)).value()
     assert not p.tileSystem
-    assert length(p.tiles) = 0 and p.tileWidth = 0
-    assert length(p.chars) = 3 and p.colouring = ColouringMethod.PerProject
+    assert p.tiles.length() = 0 and p.tileWidth = 0
+    assert p.chars.length() = 3 and p.colouring = ColouringMethod.PerProject
     assert p.mapWidth = 4 and p.mapHeight = 2
     assert p.map = [0, 1, 1, 1, 2, 0, 0, 2]
 
@@ -1072,7 +1072,7 @@ test "without tiles: per tile colours move to chars, with copies"
     let p := withoutTiles(tiled(ColouringMethod.PerTile)).value()
     assert p.colouring = ColouringMethod.PerChar
     { Tile 0 (9) takes chars 0-2; tile 1 (10) gets copies: 3 of 1, 4 of 0, 5 of 2. }
-    assert length(p.chars) = 6
+    assert p.chars.length() = 6
     assert p.map = [0, 1, 3, 3, 2, 0, 4, 5]
     assert p.chars[0].colours[0] = 9 and p.chars[3].colours[0] = 10
     assert p.chars[4].colours[0] = 10 and p.chars[5].colours[0] = 10

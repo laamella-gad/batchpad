@@ -39,7 +39,7 @@ function decode(png: List[Byte]): DecodedPng
     assert part(png, 0, stop: 8) = [$89, $50, $4E, $47, $0D, $0A, $1A, $0A]
     var at := 8
     var idat: List[Byte] := []
-    while at < length(png) do
+    while at < png.length() do
         let n := be32(png, at)
         let kind := ofBytes(part(png, at + 4, stop: at + 8))
         let data := part(png, at + 8, stop: at + 8 + n)
@@ -51,7 +51,7 @@ function decode(png: List[Byte]): DecodedPng
             "PLTE":
                 d.palette := data
             "IDAT":
-                append(var idat, data)
+                idat.append(data)
             else:
                 pass
         inc(var at, 12 + n)
@@ -62,13 +62,13 @@ function decode(png: List[Byte]): DecodedPng
         let last := idat[i] = 1
         let n := Integer(idat[i + 1]) + 256 * Integer(idat[i + 2])
         assert Integer(idat[i + 3]) = ((not n) and $FF)
-        append(var raw, part(idat, i + 5, stop: i + 5 + n))
+        raw.append(part(idat, i + 5, stop: i + 5 + n))
         inc(var i, 5 + n)
         if last then
             break
     for y := 0 to d.height - 1 do
         assert raw[y * (d.width + 1)] = 0
-        add(var d.rows, part(raw, y * (d.width + 1) + 1, stop: (y + 1) * (d.width + 1)))
+        d.rows.add(part(raw, y * (d.width + 1) + 1, stop: (y + 1) * (d.width + 1)))
     return d
 
 function px(image: Picture, x, y: Integer): Integer
@@ -97,16 +97,16 @@ test "the colours, names and comments"
     var text := "; VICE\n"
     for i := 0 to 15 do
         let name := if i = 3 then " \"Cyan\"" else ""
-        text := "{text}#{toHex(i * 16 + 1, digits: 2)}0203{name}\n"
+        text := "{text}#{(i * 16 + 1).toHex(digits: 2)}0203{name}\n"
     let p := parsePalette("{text}\n").value()
     assert p[0] = $010203 and p[3] = $310203 and p[15] = $F10203
 
 test "palette mistakes"
     assert parsePalette("#000000\n") is Err(_)
-    assert parsePalette(repeated("#00000\n", count: 16)) is Err(_)
-    assert parsePalette(repeated("000000\n", count: 16)) is Err(_)
-    assert parsePalette(repeated("#00000g\n", count: 16)) is Err(_)
-    assert parsePalette(repeated("#000000\n", count: 17)) is Err(_)
+    assert parsePalette("#00000\n".repeated(count: 16)) is Err(_)
+    assert parsePalette("000000\n".repeated(count: 16)) is Err(_)
+    assert parsePalette("#00000g\n".repeated(count: 16)) is Err(_)
+    assert parsePalette("#000000\n".repeated(count: 17)) is Err(_)
     assert readPalette("/nonexistent.pal") is Err(_)
 
 { ------------------------------------------------------------------------- PNG }
@@ -119,12 +119,12 @@ test "indexed, scaled"
     assert d.rows[0] = [0, 0, 1, 1, 2, 2]
     assert d.rows[1] = d.rows[0]
     assert d.rows[3] = [15, 15, 7, 7, 3, 3]
-    assert length(d.palette) = 48 and part(d.palette, 3, stop: 6) = [$FF, $FF, $FF]
+    assert d.palette.length() = 48 and part(d.palette, 3, stop: 6) = [$FF, $FF, $FF]
 
 test "bigger than one stored block"
     let image := newPicture(300, height: 300, fill: 5)
     let d := decode(toPng(image, Vice))
-    assert length(d.rows) = 300 and d.rows[299] = repeatedByte(5, count: 300)
+    assert d.rows.length() = 300 and d.rows[299] = repeatedByte(5, count: 300)
 
 { ------------------------------------------------------------------------- GIF }
 
@@ -151,12 +151,12 @@ function lzwDecode(data: List[Byte]): List[Integer]
                 return result
             else
                 { past the table: the code about to be defined }
-                let entry := if code < length(table) then table[code] else concat(prev, [prev[0]])
-                append(var result, entry)
-                if length(prev) > 0 then
-                    add(var table, concat(prev, [entry[0]]))
+                let entry := if code < table.length() then table[code] else concat(prev, [prev[0]])
+                result.append(entry)
+                if prev.length() > 0 then
+                    table.add(concat(prev, [entry[0]]))
                 prev := entry
-                if length(table) = (1 shl size) and size < 12 then
+                if table.length() = (1 shl size) and size < 12 then
                     inc(var size)
     return result
 
@@ -165,14 +165,14 @@ function blocks(gif: List[Byte], var at: Integer): List[Byte]
     var data: List[Byte] := []
     while gif[at] <> 0 do
         let n := Integer(gif[at])
-        append(var data, part(gif, at + 1, stop: at + 1 + n))
+        data.append(part(gif, at + 1, stop: at + 1 + n))
         inc(var at, n + 1)
     inc(var at)
     return data
 
 function decodeGif(gif: List[Byte]): DecodedGif
     var d := DecodedGif()
-    assert part(gif, 0, stop: 6) = toBytes("GIF89a")
+    assert part(gif, 0, stop: 6) = "GIF89a".toBytes()
     d.width := Integer(gif[6]) + 256 * Integer(gif[7])
     d.height := Integer(gif[8]) + 256 * Integer(gif[9])
     assert gif[10] = $F3
@@ -184,18 +184,18 @@ function decodeGif(gif: List[Byte]): DecodedGif
                 inc(var at, 2)
                 let data := blocks(gif, var at)
                 if label = $F9 then
-                    add(var d.delays, Integer(data[1]) + 256 * Integer(data[2]))
+                    d.delays.add(Integer(data[1]) + 256 * Integer(data[2]))
             $2C:
                 assert part(gif, at + 9, stop: at + 11) = [0, 4]
                 inc(var at, 11)
-                add(var d.frames, lzwDecode(blocks(gif, var at)))
+                d.frames.add(lzwDecode(blocks(gif, var at)))
             else:
                 assert false, "unknown block {gif[at]}"
     return d
 
 function contains(data: List[Byte], wanted: List[Byte]): Boolean
-    for i := 0 to length(data) - length(wanted) do
-        if part(data, i, stop: i + length(wanted)) = wanted then
+    for i := 0 to data.length() - wanted.length() do
+        if part(data, i, stop: i + wanted.length()) = wanted then
             return true
     return false
 
@@ -209,16 +209,16 @@ test "frames, delay and loop"
     assert d.frames[1] = repeatedNumber(15, count: 24)
     assert (for i := 0 to 5 do d.frames[0][i]) = [0, 0, 1, 1, 2, 2]
     assert (for i := 18 to 23 do d.frames[0][i]) = [3, 3, 4, 4, 5, 5]
-    assert contains(toGif([a], Vice, 7), wanted: toBytes("NETSCAPE2.0"))
+    assert contains(toGif([a], Vice, 7), wanted: "NETSCAPE2.0".toBytes())
 
 test "long frames: the code size grows and the table is reset"
     var image := newPicture(150, height: 150, fill: 0)
     var x: UInt32 := 12345
-    for i := 0 to length(image.pixels) - 1 do
+    for i := 0 to image.pixels.length() - 1 do
         x := UInt32((Integer(x) * 1664525 + 1013904223) and $FFFFFFFF)
         image.pixels[i] := Byte((x shr 24) and 15)
     let d := decodeGif(toGif([image], Vice, 2))
-    assert length(d.frames[0]) = 150 * 150
+    assert d.frames[0].length() = 150 * 150
     assert d.frames[0] = (for p in image.pixels do Integer(p))
     let flat := newPicture(200, height: 200, fill: 3)
     assert decodeGif(toGif([flat], Vice, 2)).frames[0] = repeatedNumber(3, count: 40000)
@@ -248,7 +248,7 @@ test "multicolour text: colour 8-15 is multicolour, 0-7 is hires"
 test "ECM: the char number picks the background"
     var p := charProject(DisplayMode.EcmText, ColouringMethod.PerProject)
     for i := 1 to 64 do
-        add(var p.chars, CharDef())
+        p.chars.add(CharDef())
     p.chars[65] := CharDef(data: [$FF, 0, 0, 0, 0, 0, 0, 0])
     let image := charsOf(p)
     { Char 1 is in the first bank, char 65 shows char 1's shape on $d022. }
@@ -327,15 +327,15 @@ test "BMP"
     var image := newPicture(3, height: 2, fill: 0)
     image.pixels := [1, 2, 3, 4, 5, $16]
     let b := toBmp(image, Vice, scale: 2)
-    assert part(b, 0, stop: 2) = toBytes("BM") and le32(b, 2) = length(b)
+    assert part(b, 0, stop: 2) = "BM".toBytes() and le32(b, 2) = b.length()
     assert le32(b, 10) = 14 + 40 + 64 and le32(b, 14) = 40 and le32(b, 18) = 6 and le32(b, 22) = 4
     assert b[28] = 8 and le32(b, 46) = 16
     assert part(b, 54, stop: 58) = [0, 0, 0, 0] and part(b, 58, stop: 62) = [$FF, $FF, $FF, 0]
     { red as BGR }
     assert part(b, 62, stop: 65) = [$58, $3C, $AF]
     { rows bottom first, 6 pixels padded to 8 }
-    let pixels := part(b, le32(b, 10), stop: length(b))
-    assert length(pixels) = 4 * 8
+    let pixels := part(b, le32(b, 10), stop: b.length())
+    assert pixels.length() = 4 * 8
     assert part(pixels, 0, stop: 8) = [4, 4, 5, 5, 6, 6, 0, 0]
     assert part(pixels, 16, stop: 24) = [1, 1, 2, 2, 3, 3, 0, 0]
 
@@ -344,7 +344,7 @@ test "a PNG with the 128 TED colours"
     image.pixels := [$00, $71]
     let pal: Palette := for i := 0 to 127 do i shl 16
     let d := decode(toPng(image, pal))
-    assert length(d.palette) = 384 and d.rows[0] = [$00, $71]
+    assert d.palette.length() = 384 and d.rows[0] = [$00, $71]
 
 test "CharPad preview mistakes"
     let p := charProject(DisplayMode.HiresText)
@@ -395,11 +395,11 @@ test "animation frames, with overlays"
     p.tileAnims := [Animation(first: 0, last: 0)]
     let frames := animationFrames(p, false, 0).value()
     { ping-pong over two frames adds nothing }
-    assert length(frames) = 2
+    assert frames.length() = 2
     { Sprite 1 is drawn over sprite 0, its 00 pixels transparent. }
     assert row(frames[0], 0, x0: 0, n: 8) = [5, 1, 2, 2, 7, 7, 3, 3]
     assert row(frames[1], 0, x0: 0, n: 4) = [1, 1, 2, 2]
-    assert length(animationFrames(p, true, 0).value()) = 1
+    assert animationFrames(p, true, 0).value().length() = 1
     assert animationFrames(p, true, 0).value()[0].width = 48
     assert animationFrames(p, false, 2) is Err(_)
     p.spriteAnims[1].last := 9

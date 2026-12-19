@@ -29,14 +29,14 @@ function charProject(
         c.colours[2] := Byte(5 + i)
         for j := 0 to 7 do
             c.data[j] := Byte(16 * i + j)
-        add(var p.chars, c)
+        p.chars.add(c)
     let cells: List[List[UInt16]] := [[0, 1], [2, $123], [$345, 2]]
     let colours: List[List[Byte]] := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
     for i := 0 to 2 do
         var t := Tile(cells: cells[i], tag: Byte(7 + i))
         for k := 0 to 2 do
             t.colours[k] := colours[i][k]
-        add(var p.tiles, t)
+        p.tiles.add(t)
     return p
 
 { The parts `names` of `p`, as `bin` writes them. }
@@ -69,7 +69,7 @@ function spriteProject(): SpriteProject
         var s := Sprite(attributes: Byte($80 + 4 + i))
         for j := 0 to 62 do
             s.data[j] := Byte(i * 10 + j)
-        add(var p.sprites, s)
+        p.sprites.add(s)
     p.tiles := [SpriteTile(cells: [0, 1, 2, 0], attributes: $10, tag: 5)]
     return p
 
@@ -87,7 +87,7 @@ test "round trip of everything with 16-bit cells"
     for c in p.chars do
         var e := CharDef(data: c.data, material: c.material)
         e.colours[0] := c.colours[0]
-        add(var expected, e)
+        expected.add(e)
     assert q.chars = expected
     assert q.colouring = ColouringMethod.PerChar
     assert q.tileSystem and q.tileWidth = 2 and q.tileHeight = 1
@@ -116,7 +116,7 @@ test "8-bit cells"
     parts["chars"] := zeros(16)
     parts["map"] := [0, 1, 1, 0]
     let q := importCtm(parts, ImportOptions(mapWidth: 2, mapHeight: 2), importedCtm()).value()
-    assert length(q.chars) = 2 and not q.tileSystem and q.map = [0, 1, 1, 0]
+    assert q.chars.length() = 2 and not q.tileSystem and q.map = [0, 1, 1, 0]
     assert q.colouring = ColouringMethod.PerProject
 
 test "bitmap attributes"
@@ -127,8 +127,8 @@ test "bitmap attributes"
     let base := Project(version: 9, displayMode: DisplayMode.MulticolourBitmap)
     let q := importCtm(parts, ImportOptions(tileWidth: 2, tileHeight: 1), base).value()
     assert q.colouring = ColouringMethod.PerTile
-    assert collect(iter(q.tiles[1].colours)) = [10, 5, 6]
-    assert collect(iter(q.tiles[2].colours)) = [11, 7, 1]
+    assert q.tiles[1].colours.collect() = [10, 5, 6]
+    assert q.tiles[2].colours.collect() = [11, 7, 1]
 
 test "char attributes: material and colour, L2 nibbles"
     var parts: PartFiles := [:]
@@ -137,7 +137,7 @@ test "char attributes: material and colour, L2 nibbles"
     parts["char-attribs-l2"] := [$52, $00]
     let base := Project(version: 9, displayMode: DisplayMode.HiresBitmap)
     let q := importCtm(parts, ImportOptions(), base).value()
-    assert q.chars[0].material = 3 and collect(iter(q.chars[0].colours)) = [10, 2, 5]
+    assert q.chars[0].material = 3 and q.chars[0].colours.collect() = [10, 2, 5]
     assert q.chars[1].material = 1 and q.chars[1].colours[0] = 15
     assert q.colouring = ColouringMethod.PerChar
     { keepColouring leaves the colouring alone }
@@ -154,17 +154,17 @@ test "CharPad import errors"
     parts["chars"] := zeros(16)
     parts["char-attribs"] := [1]
     assert importCtm(parts, none, importedCtm()) is Err(_)  { one per char }
-    remove(var parts, "char-attribs")
+    parts.remove("char-attribs")
     parts["char-attribs-l2"] := [1, 2]
     assert importCtm(parts, none, importedCtm()) is Err(_)  { not a bitmap mode }
-    remove(var parts, "char-attribs-l2")
+    parts.remove("char-attribs-l2")
     parts["tiles"] := [0, 1, 1]
     assert importCtm(parts, none, importedCtm()) is Err(_)  { no --tile-size }
     assert importCtm(parts, tiles, importedCtm()) is Err(_)  { half a tile }
     parts["tiles"] := [0, 1]
     parts["tile-attribs"] := [1, 2]
     assert importCtm(parts, tiles, importedCtm()) is Err(_)  { one per tile }
-    remove(var parts, "tile-attribs")
+    parts.remove("tile-attribs")
     parts["map"] := [0, 0, 0]
     assert importCtm(parts, tiles, importedCtm()) is Err(_)  { no map size }
     let twoByTwo := ImportOptions(tileWidth: 2, tileHeight: 1, mapWidth: 2, mapHeight: 2)
@@ -209,7 +209,7 @@ test "SpritePad import errors"
     parts["sprites"] := zeros(64)
     parts["sprite-attribs"] := [1, 2]
     assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
-    remove(var parts, "sprite-attribs")
+    parts.remove("sprite-attribs")
     parts["tile-tags"] := [1]
     assert importSpd(parts, ImportOptions(), importedSpd()) is Err(_)
     parts["tiles"] := [0, 0, 0]

@@ -88,22 +88,22 @@ export function cellBytes(
         Word:
             var data: List[Byte] := []
             for v in values do
-                add(var data, Byte(v and $FF))
-                add(var data, Byte(v shr 8))
+                data.add(Byte(v and $FF))
+                data.add(Byte(v shr 8))
             return Ok(data)
         else:
-            if endsWith(part, suffix: "-lo") then
+            if part.endsWith(suffix: "-lo") then
                 return Ok(for v in values do Byte(v and $FF))
             if o.cells = CellFormat.Bits16 then
                 return Ok(for v in values do Byte(v shr 8))
             { Two cells per byte: the even one in the high nibble. }
             var data: List[Byte] := []
-            for i := 0 to length(values) - 1 do
+            for i := 0 to values.length() - 1 do
                 let n := Byte((values[i] shr 8) and $0F)
                 if i mod 2 = 0 then
-                    add(var data, n shl 4)
+                    data.add(n shl 4)
                 else
-                    let at := length(data) - 1
+                    let at := data.length() - 1
                     data[at] := data[at] or n
             return Ok(data)
 
@@ -194,8 +194,8 @@ export function charsHigh(p: Project): Integer
   cells, as for `map`) only the chars of those cells; Pro has no such export. A char map
   with a colour per cell (Petmate) gives those colours. }
 function colourMap(p: Project, o: BinOptions): Result[List[Byte], String]
-    let cells := length(p.cellColours)
-    if not p.tileSystem and cells > 0 and cells = length(p.map) then
+    let cells := p.cellColours.length()
+    if not p.tileSystem and cells > 0 and cells = p.map.length() then
         let colours := for c in p.cellColours do UInt16(c and $0F)
         return Ok(for c in try mapCells(p, colours, o) do Byte(c))
     if p.colouring = ColouringMethod.PerTile and not p.tileSystem then
@@ -215,16 +215,16 @@ function colourAt(p: Project, x, y: Integer): Byte
     let mask: Byte := if p.ted then $7F else $0F
     if not p.tileSystem then
         let ch := Integer(p.map[y * p.mapWidth + x])
-        if ch >= length(p.chars) then
+        if ch >= p.chars.length() then
             return 0
         let perChar := p.colouring = ColouringMethod.PerChar
         return (if perChar then p.chars[ch].colours[0] else p.colours[0]) and mask
     let n := Integer(p.map[(y div p.tileHeight) * p.mapWidth + x div p.tileWidth])
-    if n >= length(p.tiles) then
+    if n >= p.tiles.length() then
         return 0
     let cell := (y mod p.tileHeight) * p.tileWidth + x mod p.tileWidth
     let ch := Integer(p.tiles[n].cells[cell])
-    if ch >= length(p.chars) then
+    if ch >= p.chars.length() then
         return 0
     let c := case p.colouring of
         PerProject: p.colours[0]
@@ -252,7 +252,7 @@ export function binPart(
     part: String,
     o: BinOptions := BinOptions(),
 ): Result[List[Byte], String]
-    if startsWith(part, prefix: "tile") then
+    if part.startsWith(prefix: "tile") then
         _ := try needsTiles(p.tileSystem)
     case part of
         "chars":
@@ -286,10 +286,10 @@ export function binPart(
         "colour-map":
             return colourMap(p, o)
         "triggers":
-            if length(p.triggers) = 0 then
+            if p.triggers.length() = 0 then
                 let only := "only Tilemedo projects have one"
                 return Err("the project has no trigger map ({only})")
-            if length(p.triggers) <> length(p.map) then
+            if p.triggers.length() <> p.map.length() then
                 return Err("the trigger map doesn't match the map")
             let triggers := for t in p.triggers do UInt16(t)
             return Ok(for c in try mapCells(p, triggers, o) do Byte(c))
@@ -320,15 +320,15 @@ export function binPart(
     part: String,
     o: BinOptions := BinOptions(),
 ): Result[List[Byte], String]
-    if startsWith(part, prefix: "tile") then
+    if part.startsWith(prefix: "tile") then
         _ := try needsTiles(p.tileSystem)
     case part of
         "sprites":
             var data: List[Byte] := []
             for s in p.sprites do
                 for b in s.data do
-                    add(var data, b)
-                add(var data, attributeByte(s, o.spriteAttribs))
+                    data.add(b)
+                data.add(attributeByte(s, o.spriteAttribs))
             return Ok(data)
         "sprite-attribs":
             return Ok(for s in p.sprites do s.attributes)

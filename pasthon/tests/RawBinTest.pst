@@ -29,14 +29,14 @@ function charProject(
         c.colours[2] := Byte(5 + i)
         for j := 0 to 7 do
             c.data[j] := Byte(16 * i + j)
-        add(var p.chars, c)
+        p.chars.add(c)
     let cells: List[List[UInt16]] := [[0, 1], [2, $123], [$345, 2]]
     let colours: List[List[Byte]] := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
     for i := 0 to 2 do
         var t := Tile(cells: cells[i], tag: Byte(7 + i))
         for k := 0 to 2 do
             t.colours[k] := colours[i][k]
-        add(var p.tiles, t)
+        p.tiles.add(t)
     return p
 
 function part(p: Project, name: String, o: BinOptions := BinOptions()): List[Byte]
@@ -150,7 +150,7 @@ test "colour map"
     assert part(p, "colour-map") = [6, 6, 6, 0, 0, 6, 0, 6, 6, 0, 6, 6]
     { --cells doesn't change it; --area is in map cells, so tiles 1 and 2 of row 0 are chars
       2 to 5 of the first char row. }
-    assert length(part(p, "colour-map", cells(CellFormat.Bits16))) = 12
+    assert part(p, "colour-map", cells(CellFormat.Bits16)).length() = 12
     p.colouring := ColouringMethod.PerChar
     assert part(p, "colour-map", area(1, y: 0, width: 2, height: 1)) = [10, 0, 0, 10]
     assert part(p, "colour-map", area(2, y: 1, width: 1, height: 1)) = [8, 9]
@@ -184,7 +184,7 @@ function spriteProject(): SpriteProject
         var s := Sprite(attributes: attributes[i])
         s.data[0] := Byte(i + 1)
         s.data[62] := $EE
-        add(var p.sprites, s)
+        p.sprites.add(s)
     p.tiles := [
         SpriteTile(cells: [0, 1], attributes: $13, tag: 4),
         SpriteTile(cells: [1, 0], attributes: $00, tag: 5),
@@ -198,7 +198,7 @@ function spriteProject(): SpriteProject
 test "sprites in each attribute style"
     let p := spriteProject()
     let s := binPart(p, "sprites").value()
-    assert length(s) = 128
+    assert s.length() = 128
     assert s[0] = 1 and s[62] = $EE and s[63] = $81 and s[64] = 2 and s[127] = $1E
     let seuck := binPart(p, "sprites", BinOptions(spriteAttribs: SpriteAttribStyle.Seuck)).value()
     assert seuck[63] = $11 and seuck[127] = $0E

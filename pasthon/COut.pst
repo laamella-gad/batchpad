@@ -37,10 +37,10 @@ const
     ]
 
 function isIdentifier(s: String): Boolean
-    let text := toBytes(s)
-    if length(text) = 0 or (text[0] >= 48 and text[0] <= 57) then
+    let text := s.toBytes()
+    if text.length() = 0 or (text[0] >= 48 and text[0] <= 57) then
         return false
-    return all(iter(text), c => isNameByte(c))
+    return text.all(c => isNameByte(c))
 
 { `name` with the prefix; an error when it can't be defined (again). }
 function define(var w: Writer, name: String): Result[String, String]
@@ -49,7 +49,7 @@ function define(var w: Writer, name: String): Result[String, String]
         return Err("{full} is a C keyword; use --prefix")
     if full in w.defined then
         return Err("{full} would be defined twice")
-    add(var w.defined, full)
+    w.defined.add(full)
     return Ok(full)
 
 function constant(
@@ -59,19 +59,19 @@ function constant(
     note: String := "",
 ): Result[Integer, String]
     let full := try define(var w, name)
-    let isHex := startsWith(value, prefix: "$")
-    let number := if isHex then "0x{slice(value, 1, byteLength(value))}" else value
+    let isHex := value.startsWith(prefix: "$")
+    let number := if isHex then "0x{value.slice(1, value.byteLength())}" else value
     let ending := if note = "" then "" else " // {note}"
-    add(var w.defines, "#define {full} {number}{ending}")
+    w.defines.add("#define {full} {number}{ending}")
     return Ok(0)
 
 { Adds a declaration and the definition, `rows` of values between braces. }
 procedure table(var w: Writer, declaration: String, rows: List[String])
-    add(var w.declarations, "extern {declaration};")
-    add(var w.data, "__export {declaration} = \{")
-    for i := 0 to length(rows) - 1 do
-        add(var w.data, "    {rows[i]}{if i < length(rows) - 1 then "," else ""}")
-    add(var w.data, "};")
+    w.declarations.add("extern {declaration};")
+    w.data.add("__export {declaration} = \{")
+    for i := 0 to rows.length() - 1 do
+        w.data.add("    {rows[i]}{if i < rows.length() - 1 then "," else ""}")
+    w.data.add("};")
 
 function byteArray(var w: Writer, name: String, data: List[Byte]): Result[Integer, String]
     let full := try define(var w, name)
@@ -86,37 +86,37 @@ function eventFunction(var w: Writer, label: String): Result[String, String]
         let fix := "use --prefix or --event-labels normal"
         return Err("the event label {full} is a C keyword; {fix}")
     if not (full in w.functions) then
-        add(var w.functions, full)
+        w.functions.add(full)
     return Ok(full)
 
 { One block; what asm writes as a label with bytes under it. }
 function emit(var w: Writer, b: Block): Result[Integer, String]
-    add(var w.data, "")
-    if length(b.stubs) > 0 then
+    w.data.add("")
+    if b.stubs.length() > 0 then
         for s in b.stubs do
             let full := try eventFunction(var w, s.label)
-            add(var w.data, "// {s.comment}")
-            add(var w.data, "void {full}(void) \{}")
+            w.data.add("// {s.comment}")
+            w.data.add("void {full}(void) \{}")
         return Ok(0)
     for c in b.comments do
-        add(var w.data, "// {c}")
-    if length(b.pointers) > 0 then
+        w.data.add("// {c}")
+    if b.pointers.length() > 0 then
         { The tile event jump table: function pointers. }
         let functions := for l in b.pointers do try eventFunction(var w, l)
         let full := try define(var w, b.label)
-        let count := length(functions)
+        let count := functions.length()
         table(var w, "void (* const {full}[{count}])(void)", rowsOfFour(functions))
-    else if length(b.names) > 0 then
+    else if b.names.length() > 0 then
         { Zero-terminated bytes, and a table pointing into them. }
         var all: List[Byte] := []
         var places: List[String] := []
         for name in b.names do
-            add(var places, "&{w.prefix}{b.label}_data[{length(all)}]")
-            append(var all, name)
-            add(var all, 0)
+            places.add("&{w.prefix}{b.label}_data[{all.length()}]")
+            all.append(name)
+            all.add(0)
         _ := try byteArray(var w, "{b.label}_data", all)
         let full := try define(var w, b.label)
-        let count := length(places)
+        let count := places.length()
         table(var w, "const unsigned char * const {full}[{count}]", rowsOfFour(places))
     else if b.isSeparate then
         { Lists of their own: no array for the block itself. }
@@ -125,14 +125,14 @@ function emit(var w: Writer, b: Block): Result[Integer, String]
     else
         var all: List[Byte] := []
         for c in b.chunks do
-            append(var all, c.data)
+            all.append(c.data)
         _ := try byteArray(var w, b.label, all)
     return Ok(0)
 
 { What the block takes in memory in C: names also have their pointer table, and event
   functions are code. }
 function sizeInC(b: Block): Integer
-    return if length(b.stubs) > 0 then 0 else size(b) + 2 * length(b.names)
+    return if b.stubs.length() > 0 then 0 else size(b) + 2 * b.names.length()
 
 { Whether `next` belongs with `first` at one address: the other half of a split part, or one
   more sub-map. }
@@ -140,7 +140,7 @@ function continues(first: Block, next: Block): Boolean
     if next.part = "" then
         return true
     let name := first.part
-    return (endsWith(name, suffix: "-lo") and next.part = "{slice(name, 0, byteLength(name) - 3)}-hi")
+    return (name.endsWith(suffix: "-lo") and next.part = "{name.slice(0, name.byteLength() - 3)}-hi")
 
 { Puts the block number `i` at `address`: in a section of its own, in a region of exactly
   its size, together with what belongs to it (`continues`). }
@@ -153,7 +153,7 @@ function openSection(
 ): Result[Integer, String]
     let b := blocks[i]
     var count := sizeInC(b)
-    for j := i + 1 to length(blocks) - 1 do
+    for j := i + 1 to blocks.length() - 1 do
         if not continues(b, next: blocks[j]) or addressFor(o, blocks[j].part) is Some(_) then
             break
         inc(var count, sizeInC(blocks[j]))
@@ -164,25 +164,25 @@ function openSection(
     _ := try constant(var w, "addr_{b.label}", value: dollarHex(address))
     let section := "{w.prefix}sec_{b.label}"
     let range := "0x{fourDigits(address)}, 0x{fourDigits(stop)}"
-    add(var w.data, "")
-    add(var w.data, "#pragma section({section}, 0)")
-    add(var w.data, "#pragma region({w.prefix}reg_{b.label}, {range}, , , \{{section}})")
-    add(var w.data, "#pragma data({section})")
+    w.data.add("")
+    w.data.add("#pragma section({section}, 0)")
+    w.data.add("#pragma region({w.prefix}reg_{b.label}, {range}, , , \{{section}})")
+    w.data.add("#pragma data({section})")
     return Ok(0)
 
 function fourDigits(n: Integer): String
-    return toLowerCase(toHex(n, digits: 4))
+    return n.toHex(digits: 4).toLowerCase()
 
 procedure closeSection(var w: Writer)
-    add(var w.data, "")
-    add(var w.data, "#pragma data(data)")
+    w.data.add("")
+    w.data.add("#pragma data(data)")
 
 { Writes the blocks, those with an address in a section. Unlike asm, what follows is not
   dragged along: the section ends there. }
 function emitAll(var w: Writer, blocks: List[Block], o: SourceOptions): Result[Integer, String]
     { The block the open section started with. }
     var first: Option[Integer] := None
-    for i := 0 to length(blocks) - 1 do
+    for i := 0 to blocks.length() - 1 do
         let address := addressFor(o, blocks[i].part)
         if first is Some(f) then
             if address is Some(_) or not continues(blocks[f], next: blocks[i]) then
@@ -198,7 +198,7 @@ function emitAll(var w: Writer, blocks: List[Block], o: SourceOptions): Result[I
 
 { The name that keeps a header from being read twice. }
 function guardName(header: String): String
-    let name := for c in toBytes(toUpperCase(header)) do if isNameByte(c) then c else 95
+    let name := for c in header.toUpperCase().toBytes() do if isNameByte(c) then c else 95
     return "BATCHPAD_{ofBytes(name)}"
 
 { The source of `l`. With a `header` (a file name without its folder), also the header with
@@ -213,14 +213,14 @@ export function toC(
     var w := Writer(prefix: o.prefix)
     for h in l.head do
         case h of
-            BlankLine(_): add(var w.defines, "")
-            CommentLine(text): add(var w.defines, "// {text}")
+            BlankLine(_): w.defines.add("")
+            CommentLine(text): w.defines.add("// {text}")
             ConstantLine(c): _ := try constant(var w, c.name, value: c.value)
-    let what := if length(o.org) > 0 then "addresses and sizes" else "sizes"
+    let what := if o.org.length() > 0 then "addresses and sizes" else "sizes"
     w.defines := concat(w.defines, ["", "", "// Data block {what}...", ""])
     _ := try emitAll(var w, l.blocks, o)
     for b in l.blocks do
-        if length(b.stubs) = 0 then
+        if b.stubs.length() = 0 then
             let count := "({counted(size(b), "bytes")})"
             _ := try constant(var w, "size_{b.label}", value: dollarHex(size(b)), note: count)
     let from := if o.source = "" then "" else " from {o.source}"

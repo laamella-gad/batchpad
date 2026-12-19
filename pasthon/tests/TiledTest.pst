@@ -22,7 +22,7 @@ function readIn(folder: String, name: String): TiledMap
 
 { The map in the file `name` in `folder`, without reading the files it names. }
 function parsedIn(folder: String, name: String): TiledMap
-    return parsed(textIn(folder, name: name), xml: endsWith(name, suffix: ".tmx")).value()
+    return parsed(textIn(folder, name: name), xml: name.endsWith(suffix: ".tmx")).value()
 
 function textIn(folder: String, name: String): String
     return ofBytes(readWhole("{folder}/{name}").value())
@@ -79,13 +79,13 @@ test "a map of tiles that isn't as big as it says is refused"
 test "the chunks of an infinite map are joined"
     let m := read("infinite.tmx")
     let layer := tileLayer(m).value()
-    assert m.infinite and length(layer.gids) = layer.width * layer.height
+    assert m.infinite and layer.gids.length() = layer.width * layer.height
 
 test "an object takes from its template what it doesn't set"
     let m := read("templates.tmx")
     let objects := objectLayer(m).value().objects
-    assert any(iter(objects), o => o.template <> "" and o.class <> "")
-    assert any(iter(objects), o => length(o.inherited) > 0)
+    assert objects.any(o => o.template <> "" and o.class <> "")
+    assert objects.any(o => o.inherited.length() > 0)
 
 { By what is written again: a name an object doesn't set is written empty, so it is in
   `given` then. }
@@ -105,7 +105,7 @@ test "into a CharPad project: its chars, the Tiled map"
     let p := withMap(read("csv.tmx"), base, var leftOut).value()
     assert p.mapWidth = 4 and p.mapHeight = 3
     assert p.map = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     let few := Project(chars: [CharDef()])
     assert withMap(read("csv.tmx"), few, var leftOut) is Err(_)
 
@@ -114,12 +114,12 @@ test "source: labels are named after the layers"
     let o := SourceOptions(parts: ["map:sky", "objects:items"], prefix: "lv_")
     let source := listing(m, o).value()
     let asm := ofBytes(toAsm(source, Dialect.Acme, "", o).value())
-    assert find(asm, part: "\nlv_map_sky_data\n!byte $00,") is Some(_)
-    assert find(asm, part: "\nlv_objects_items_data\n!byte $02,$01,$00,$02,$00,$01,$01\n") is Some(_)
-    assert find(asm, part: "\nlv_object_class_bat = 1\n") is Some(_)
+    assert asm.find(part: "\nlv_map_sky_data\n!byte $00,") is Some(_)
+    assert asm.find(part: "\nlv_objects_items_data\n!byte $02,$01,$00,$02,$00,$01,$01\n") is Some(_)
+    assert asm.find(part: "\nlv_object_class_bat = 1\n") is Some(_)
     let c := ofBytes(toC(source, "", sourceName: "-", o: o).value().source)
-    assert find(c, part: "__export const unsigned char lv_map_sky_data[] = \{") is Some(_)
-    assert find(c, part: "#define lv_object_class_bat 1\n") is Some(_)
+    assert c.find(part: "__export const unsigned char lv_map_sky_data[] = \{") is Some(_)
+    assert c.find(part: "#define lv_object_class_bat 1\n") is Some(_)
 
 { ------------------------------------------------- the checks of tests/ttiled.nim }
 
@@ -135,17 +135,17 @@ function cells(m: TiledMap): List[LayerCells]
     var all: List[LayerCells] := []
     for l in m.layers do
         if l is TileLayer(t) then
-            add(var all, LayerCells(name: t.name, width: t.width, height: t.height, gids: t.gids))
+            all.add(LayerCells(name: t.name, width: t.width, height: t.height, gids: t.gids))
     return all
 
 { `m` with the cells of its first tile layer replaced: a row of them. (The Nim tests keep
   the layer's size, which reads past the cells here.) }
 function withGids(m: TiledMap, gids: List[Integer]): TiledMap
-    for i := 0 to length(m.layers) - 1 do
+    for i := 0 to m.layers.length() - 1 do
         if m.layers[i] is TileLayer(t) then
             var layer := t
             layer.gids := gids
-            layer.width := length(gids)
+            layer.width := gids.length()
             layer.height := 1
             m.layers[i] := layer
             return m
@@ -155,7 +155,7 @@ function objectsOf(m: TiledMap): List[TiledObject]
     return objectLayer(m).value().objects
 
 function has(text, piece: String): Boolean
-    return find(text, part: piece) is Some(_)
+    return text.find(part: piece) is Some(_)
 
 function bytesFrom(data: List[Byte], start: Integer, count: Integer): List[Byte]
     return for i := start to start + count - 1 do data[i]
@@ -167,10 +167,10 @@ test "CSV TMX"
     let m := read("csv.tmx")
     assert m.width = 4 and m.height = 3 and m.tileWidth = 8
     let layers := cells(m)
-    assert length(m.layers) = 2 and layers[0].name = "ground" and layers[1].name = "sky"
+    assert m.layers.length() = 2 and layers[0].name = "ground" and layers[1].name = "sky"
     assert layers[0].gids = GroundGids
     assert layers[1].gids[5] = $80000001
-    assert length(m.tilesets) = 1 and m.tilesets[0].tileCount = 16
+    assert m.tilesets.length() = 1 and m.tilesets[0].tileCount = 16
     assert m.tilesets[0].tiles[0].class = "wall"
     assert propertyValue(m.tilesets[0].tiles[0].properties, "tag") = "3"
 
@@ -212,7 +212,7 @@ test "Tiled 1.12.2 map with a repeated external tileset"
     let dir := "{Folder}/tiled-1.12.2"
     let m := withSettings(readIn(dir, name: "aaaaaa.tmx"), ["object-fields=hp"]).value()
     let exported := withSettings(readIn(dir, name: "tiled-export.tmj"), ["object-fields=hp"]).value()
-    assert length(m.tilesets) = 2 and length(exported.tilesets) = 1
+    assert m.tilesets.length() = 2 and exported.tilesets.length() = 1
     for name in ["map:ground", "map:details", "map-flags:details"] do
         assert part(m, name) = part(exported, name), name
     assert part(m, "map:ground")[0] = 0
@@ -233,7 +233,7 @@ test "Tiled 1.12.2 map with a repeated external tileset"
 test "repeated tilesets do not hide a different tileset"
     var m := readIn("{Folder}/tiled-1.12.2", name: "aaaaaa.tmx")
     m.tilesets[1].source := "./{m.tilesets[1].source}"
-    add(var m.tilesets, Tileset(firstGid: 3, name: "other"))
+    m.tilesets.add(Tileset(firstGid: 3, name: "other"))
     m := withGids(m, [1, 2, 5, 6])
     assert part(m, "map") = [0, 1, 0, 1]
     m := withGids(m, [1, 3, 5, 6])
@@ -288,7 +288,7 @@ test "area, cells"
 
 test "tile tags"
     let t := part(read("csv.tmx"), "tile-tags")
-    assert length(t) = 16 and t[0] = 3 and t[4] = 7 and t[1] = 0
+    assert t.length() = 16 and t[0] = 3 and t[4] = 7 and t[1] = 0
 
 test "tiles of other tilesets"
     var m := read("twotilesets.tmx")
@@ -305,7 +305,7 @@ test "a layer as the map of a CharPad project"
     var m := read("csv.tmx")
     var leftOut: List[String] := []
     let p := withMap(m, big, var leftOut).value()
-    assert p.mapWidth = 4 and p.mapHeight = 3 and length(leftOut) = 0
+    assert p.mapWidth = 4 and p.mapHeight = 3 and leftOut.length() = 0
     assert p.map = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     assert p.chars = big.chars and p.tiles = big.tiles
     { the flipped cell of sky is left out }
@@ -319,7 +319,7 @@ test "a layer as the map of a CharPad project"
     small.chars := for i := 0 to 10 do big.chars[i]
     m.layerName := ""
     assert withMap(m, small, var leftOut) is Err(_)
-    add(var small.chars, big.chars[11])
+    small.chars.add(big.chars[11])
     assert withMap(m, small, var leftOut).value().map = p.map
 
 test "a CharPad map as a Tiled map"
@@ -330,7 +330,7 @@ test "a CharPad map as a Tiled map"
     assert sheet.image = preview(p, "tiles", 0).value()
     var leftOut: List[String] := []
     let m := fromProject(p, "big.png", sheet, var leftOut).value()
-    assert length(leftOut) = 0
+    assert leftOut.length() = 0
     assert m.tileWidth = 24 and m.tileHeight = 8 and m.width = 21 and m.height = 13
     assert m.tilesets[0].image = "big.png" and m.tilesets[0].tileCount = 261
     let words := BinOptions(cells: CellFormat.Word)
@@ -353,7 +353,7 @@ test "a CharPad map as a Tiled map"
     assert es.count = 67 and es.columns = 16 and es.image.height = 5 * 8
     let em := fromProject(e, "e.png", es, var leftOut).value()
     assert em.tileWidth = 8 and tileLayer(em).value().gids = [2, 67]
-    assert length(leftOut) = 1
+    assert leftOut.length() = 1
 
 test "objects"
     var m := read("objects.tmx")
@@ -371,7 +371,7 @@ test "objects"
     m.objectFields := ["first"]
     if m.layers[2] is ObjectLayer(l) then
         var layer := l
-        add(var layer.objects[0].properties, Property(name: "first", kind: "int", value: "300"))
+        layer.objects[0].properties.add(Property(name: "first", kind: "int", value: "300"))
         m.layers[2] := layer
     assert binPart(m, "objects") is Err(_)
     m.objectFields := ["hp"]
@@ -405,7 +405,7 @@ test "object templates and maps without tile layers"
             assert objects[0].gid = 2, f
             assert objects[1].class = "alien" and objects[1].width = 8.0, f
             assert propertyValue(objects[1].properties, "hp") = "9", f
-    let nope := replace(textIn(Folder, name: "templates.tmx"), target: "enemy.tx", replacement: "nope.tx")
+    let nope := textIn(Folder, name: "templates.tmx").replace(target: "enemy.tx", replacement: "nope.tx")
     assert withNamedFiles(parseTmx(nope).value(), Folder) is Err(_)
 
 test "Tiled-saved tile templates retain inheritance through conversion"
@@ -413,7 +413,7 @@ test "Tiled-saved tile templates retain inheritance through conversion"
     let m := withSettings(readIn(dir, name: "aaaaaa.tmx"), ["object-fields=hp"]).value()
     let original := objectsOf(m)
     let reference := objectsOf(readIn(dir, name: "tiled-reference.tmj"))
-    assert length(original) = 3 and length(reference) = 3
+    assert original.length() = 3 and reference.length() = 3
     for i := 1 to 2 do
         assert original[i].name = reference[i].name
         assert original[i].class = reference[i].class
@@ -423,21 +423,20 @@ test "Tiled-saved tile templates retain inheritance through conversion"
     let bytes: List[Byte] := [0, 4, 0, 6, 0, 8, 6, 3, 0, 2, 0, 3, 0, 1, 1, 3, 0, 10, 0, 2, 0, 1, 1, 5]
     assert part(m, "objects") = bytes
     for xml in [true, false] do
-        let text := replace(written(m, xml), target: "enemy.tx", replacement: "enemy-updated.tx")
+        let text := written(m, xml).replace(target: "enemy.tx", replacement: "enemy-updated.tx")
         let objects := objectsOf(withNamedFiles(parsed(text, xml).value(), dir).value())
         assert propertyValue(objects[1].properties, "hp") = "9"
         assert propertyValue(objects[2].properties, "hp") = "5"
         assert objects[1].gid = 11 and objects[1].class = "boss" and objects[1].name = "changed"
         assert objects[1].width = 32.0 and objects[1].height = 24.0
     let own := "id=\"3\" name=\"custom\" class=\"guard\" gid=\"6\" width=\"8\" height=\"4\" template="
-    let text := replace(
-        replace(textIn(dir, name: "aaaaaa.tmx"), target: "id=\"3\" template=", replacement: own),
+    let text := textIn(dir, name: "aaaaaa.tmx").replace(target: "id=\"3\" template=", replacement: own).replace(
         target: "value=\"5\"",
         replacement: "value=\"3\"",
     )
     let overridden := withNamedFiles(parseTmx(text).value(), dir).value()
     for xml in [true, false] do
-        let again := replace(written(overridden, xml), target: "enemy.tx", replacement: "enemy-updated.tx")
+        let again := written(overridden, xml).replace(target: "enemy.tx", replacement: "enemy-updated.tx")
         let objects := objectsOf(withNamedFiles(parsed(again, xml).value(), dir).value())
         let obj := objects[1]
         assert obj.name = "custom" and obj.class = "guard" and obj.gid = 6

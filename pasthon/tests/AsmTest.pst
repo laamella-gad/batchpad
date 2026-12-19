@@ -41,10 +41,10 @@ function charProject(
         c.colours[2] := Byte(5 + i)
         for j := 0 to 7 do
             c.data[j] := Byte(16 * i + j)
-        add(var p.chars, c)
+        p.chars.add(c)
     p.tiles := [
-        Tile(cells: [0, 1], tag: 7, name: toBytes("floor")),
-        Tile(cells: [2, $123], tag: 8, name: toBytes("say \"hi\"")),
+        Tile(cells: [0, 1], tag: 7, name: "floor".toBytes()),
+        Tile(cells: [2, $123], tag: 8, name: "say \"hi\"".toBytes()),
         Tile(cells: [$345, 2], tag: 9),
     ]
     let colours := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
@@ -63,7 +63,7 @@ function spriteProject(): SpriteProject
         var s := Sprite(attributes: Byte($80 + i))
         for j := 0 to 62 do
             s.data[j] := Byte(i)
-        add(var p.sprites, s)
+        p.sprites.add(s)
     p.tiles := [SpriteTile(cells: [0, 1], attributes: $10, tag: 4), SpriteTile(cells: [2, 0], tag: 5)]
     p.spriteAnims := [Animation(first: 0, last: 2, timer: 6, attributes: $10)]
     p.tileAnims := [Animation(first: 0, last: 1, timer: 3)]
@@ -97,38 +97,38 @@ function text(p: SpriteProject, o: SourceOptions := SourceOptions()): String
 
 { `line` is one of the lines of `text`. }
 function has(text, line: String): Boolean
-    return line in toLines(text)
+    return line in text.toLines()
 
 function contains(text, piece: String): Boolean
-    return find(text, part: piece) is Some(_)
+    return text.find(part: piece) is Some(_)
 
 function count(text, piece: String): Integer
     var n := 0
     var start := 0
     while true do
-        if find(text, part: piece, start: start) is Some(i) then
+        if text.find(part: piece, start: start) is Some(i) then
             inc(var n)
-            start := i + byteLength(piece)
+            start := i + piece.byteLength()
         else
             return n
     return n
 
 { `name` is a label or a constant in `text`. }
 function defines(text, name: String): Boolean
-    for l in toLines(text) do
-        let s := trim(l)
-        if s = name or s = "{name}:" or startsWith(s, prefix: "{name} = ") then
+    for l in text.toLines() do
+        let s := l.trim()
+        if s = name or s = "{name}:" or s.startsWith(prefix: "{name} = ") then
             return true
-        if startsWith(s, prefix: ".const {name} = ") then
+        if s.startsWith(prefix: ".const {name} = ") then
             return true
     return false
 
 { Every address a `* =` or `.org` line uses is defined. }
 function everyOrgDefined(text: String): Boolean
-    for l in toLines(text) do
+    for l in text.toLines() do
         for start in ["* = ", ".org "] do
-            if startsWith(l, prefix: start) then
-                if not defines(text, slice(l, byteLength(start), byteLength(l))) then
+            if l.startsWith(prefix: start) then
+                if not defines(text, l.slice(start.byteLength(), l.byteLength())) then
                     return false
     return true
 
@@ -287,10 +287,10 @@ test "colour map"
 
 test "tile events"
     var p := charProject()
-    add(var p.tiles, Tile(cells: [0, 0], name: toBytes("floor")))
-    add(var p.tiles, Tile(cells: [0, 0], name: toBytes("Lava")))
-    add(var p.tiles, Tile(cells: [0, 0], name: toBytes("chtl")))
-    p.tiles[1].name := toBytes("null")  { the same label as a tile without a name }
+    p.tiles.add(Tile(cells: [0, 0], name: "floor".toBytes()))
+    p.tiles.add(Tile(cells: [0, 0], name: "Lava".toBytes()))
+    p.tiles.add(Tile(cells: [0, 0], name: "chtl".toBytes()))
+    p.tiles[1].name := "null".toBytes()  { the same label as a tile without a name }
     let s := text(p, SourceOptions(parts: ["tile-events"], org: [at("tile-events", $2000)]))
     assert has(s, "; 6 pointers (one per tile), 16 bits per pointer, total size is 12 ($c) bytes.")
     assert has(s, "addr_chartileset_eventjumptable = $2000")
@@ -318,22 +318,22 @@ test "tile names that can't be event labels"
     let altEvents := SourceOptions(parts: ["tile-events"], altEventLabels: true)
     for name in ["say \"hi\"", "a-b", "ünï"] do
         var p := charProject()
-        p.tiles[0].name := toBytes(name)
+        p.tiles[0].name := name.toBytes()
         assert source(p, events) is Err(_), name
     for name in ["x", "LDA", "rts", "_up", "3d", "lax"] do
         var p := charProject()
-        p.tiles := [Tile(cells: [0, 0], name: toBytes(name))]
+        p.tiles := [Tile(cells: [0, 0], name: name.toBytes())]
         assert defines(text(p, events), "chtl_{name}_event"), name
         assert source(p, altEvents) is Err(_), name
     var p := charProject()
-    p.tiles := [Tile(cells: [0, 0], name: toBytes("x"))]
+    p.tiles := [Tile(cells: [0, 0], name: "x".toBytes())]
     let prefixed := SourceOptions(parts: ["tile-events"], altEventLabels: true, prefix: "lv_")
     assert defines(text(p, prefixed), "lv_x")
     { Names that only differ in case are the same label in 64tass; names can't take the
       labels of other parts. }
-    p.tiles := [Tile(cells: [0, 0], name: toBytes("door")), Tile(cells: [0, 0], name: toBytes("Door"))]
+    p.tiles := [Tile(cells: [0, 0], name: "door".toBytes()), Tile(cells: [0, 0], name: "Door".toBytes())]
     assert source(p, events) is Err(_)
-    p.tiles := [Tile(cells: [0, 0], name: toBytes("map_data"))]
+    p.tiles := [Tile(cells: [0, 0], name: "map_data".toBytes())]
     assert source(p, SourceOptions(parts: ["map", "tile-events"], altEventLabels: true)) is Err(_)
     p.tileSystem := false
     assert source(p, events) is Err(_)
@@ -438,27 +438,27 @@ test "sprites without tiles or animations"
 
 { The program `name` on the PATH. }
 function onPath(name: String): Option[Path]
-    for folder in split(env("PATH").getOr(""), separator: ":") do
+    for folder in env("PATH").getOr("").split(separator: ":") do
         if folder <> "" then
-            let file := resolve(path(folder), rest: name)
-            if isFile(file) then
+            let file := path(folder).resolve(rest: name)
+            if file.isFile() then
                 return Some(file)
     return None
 
 procedure writeFile(dir: Path, name: String, content: String)
-    var f := create(resolve(dir, rest: name)).value()
-    assert write(f, toBytes(content)) is Ok(_)
-    _ := close(f)
+    var f := create(dir.resolve(rest: name)).value()
+    assert f.write(content.toBytes()) is Ok(_)
+    _ := f.close()
 
 function readFile(file: Path): List[Byte]
-    return readAllBytes(open(file).value()).value()
+    return open(file).value().readAllBytes().value()
 
 { Runs `program` with `args` in `dir`: whether it worked. What it wrote is shown if not. }
 function runs(tool: Path, args: List[String], dir: Path): Boolean
-    let log := resolve(dir, rest: "log.txt")
+    let log := dir.resolve(rest: "log.txt")
     let status := run(tool, args, output: Some(log), directory: Some(dir), timeout: Some(120000)).value()
     if status <> 0 then
-        writeln("{tool} {join(args, separator: " ")}: exit status {status}")
+        writeln("{tool} {args.join(separator: " ")}: exit status {status}")
         writeln(ofBytes(readFile(log)))
     return status = 0
 
@@ -485,7 +485,7 @@ procedure writeSources(dir: Path, dialect: Dialect, main: String)
     let sprites := source(spriteProject(), SourceOptions(prefix: "sp_"), dialect).value()
     writeFile(dir, "sprites.s", content: sprites)
     var events := charProject()
-    events.tiles[1].name := toBytes("say_hi")
+    events.tiles[1].name := "say_hi".toBytes()
     let jump := text(events, SourceOptions(prefix: "ev_", parts: ["tile-events"]), dialect)
     let altOptions := SourceOptions(prefix: "alt_", parts: ["tile-events"], altEventLabels: true)
     let alt := text(events, altOptions, dialect)
@@ -533,8 +533,8 @@ function assembled(dialect: Dialect): Option[List[Byte]]
                 made := true
     var out: Option[List[Byte]] := None
     if made then
-        out := Some(readFile(resolve(dir, rest: "out.bin")))
-    assert removeTree(dir) is Ok(_)
+        out := Some(readFile(dir.resolve(rest: "out.bin")))
+    assert dir.removeTree() is Ok(_)
     return out
 
 test "64tass, ACME, KickAssembler and ca65 give the same bytes"
@@ -542,7 +542,7 @@ test "64tass, ACME, KickAssembler and ca65 give the same bytes"
     for i := 0 to 3 do
         if assembled(Dialect(i)) is Some(bytes) then
             writeln("assembled with {DialectNames[i]}")
-            add(var made, bytes)
+            made.add(bytes)
         else
             writeln("skipped {DialectNames[i]}: not here")
     { chars, attributes, tiles, tile attributes, tags, names, map, sub-maps, colour map;
@@ -551,7 +551,7 @@ test "64tass, ACME, KickAssembler and ca65 give the same bytes"
     let level := 24 + 3 + 9 + 3 + 3 + 16 + 9 + 9 + 12
     let sprites := 192 + 3 + 4 + 2 + 2 + 4 + 4
     for bytes in made do
-        assert length(bytes) = level + sprites + 2 * (6 + 3)
+        assert bytes.length() = level + sprites + 2 * (6 + 3)
         assert bytes = made[0]
 
 test "64tass with --org"
@@ -563,6 +563,6 @@ test "64tass with --org"
         let dir := tempDirectory().value()
         writeFile(dir, "main.s", content: "* = $1000\n{text(level, o)}")
         assert runs(tass, ["-q", "-o", "out.prg", "main.s"], dir)
-        assert removeTree(dir) is Ok(_)
+        assert dir.removeTree() is Ok(_)
     else
         writeln("skipped: no 64tass")

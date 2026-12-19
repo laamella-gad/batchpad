@@ -26,10 +26,10 @@ test "V9 text multicolour, colour per tile"
     assert p.colours[0] = $71
     { the unused second project colour is kept }
     assert p.colours[1] = $03
-    assert length(p.chars) = 3
+    assert p.chars.length() = 3
     assert p.chars[2].data = [$AA, $55, $AA, $55, $AA, $55, $AA, $55]
     assert p.chars[2].material = 2
-    assert length(p.tiles) = 2
+    assert p.tiles.length() = 2
     assert p.tileWidth = 2 and p.tileHeight = 2
     assert p.tiles[0].cells = [0, 1, 1, 2]
     assert p.tiles[0].colours[0] = $1C and p.tiles[1].colours[0] = $4D
@@ -45,7 +45,7 @@ test "V9 bitmap multicolour: two project colours, first one into colours[2]"
     assert p.keyMap = 10
     assert not p.tileSystem
     assert p.colours[2] = $23 and p.colours[1] = $5C
-    assert length(p.chars) = 2 and p.chars[1].material = 3
+    assert p.chars.length() = 2 and p.chars[1].material = 3
     assert p.map = [0, 1, 1, 0]
 
 test "V8 hires text, colour per char"
@@ -76,7 +76,7 @@ test "errors"
     var wrongVersion := good
     wrongVersion[3] := 7
     assert parseCtt(wrongVersion) is Err(_)
-    assert parseCtt(collect(take(iter(good), length(good) - 1))) is Err(_)
+    assert parseCtt(good.take(good.length() - 1).collect()) is Err(_)
     assert parseCtt(concat(good, [0])) is Err(_)
     var noMarker := good
     noMarker[18] := 0
@@ -139,7 +139,7 @@ test "multicolour bitmap: TED colour 1 is the C64 colour RAM colour"
     assert c64.colours[1] = nearestC64($5C) and c64.colours[2] = nearestC64($23)
     var left: List[String] := []
     let back := toTed(c64, var left)
-    assert length(left) = 0
+    assert left.length() = 0
     assert back.ted
     assert nearestC64(back.chipColours[1]) = c64.colours[0]
     { no colour RAM colour on the C16 }

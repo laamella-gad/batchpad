@@ -17,7 +17,7 @@ uses Binio, Ctm, Encoding, Json, JsonRead, RawBin, Strings
 
 function hasMember(j: JsonValue, key: String): Boolean
     if j is JsonObject(members) then
-        return any(iter(members), m => m.key = key)
+        return members.any(m => m.key = key)
     return false
 
 function number(j: JsonValue, key: String, first, last: Integer, what: String): Result[Integer, String]
@@ -57,7 +57,7 @@ function withFont(
     if not (member(font, "font") is JsonObject(_)) then
         return Err("{charset} has no font")
     let bits := try array(member(font, "font"), "bits", what: charset)
-    let size := length(bits)
+    let size := bits.length()
     if size > 2048 then
         return Err("{charset} has {size} bytes, more than 2048")
     for i := 0 to size - 1 do
@@ -74,7 +74,7 @@ export function parsePetmate(data: List[Byte], screen: Integer): Result[Project,
         return Err("not a Petmate workspace: {message}")
     let workspace := parsed.value()
     let screens := try screensOf(workspace)
-    let count := length(screens)
+    let count := screens.length()
     if screen < 0 or screen >= count then
         return Err("the workspace has {count} screen(s); there is no screen {screen}")
     let j := screens[screen]
@@ -98,19 +98,19 @@ export function parsePetmate(data: List[Byte], screen: Integer): Result[Project,
     else
         p := try withFont(p, workspace, charset, what: what)
     let rows := try array(j, "framebuf", what: what)
-    if length(rows) <> p.mapHeight then
-        return Err("{what} has {length(rows)} rows, not {p.mapHeight}")
+    if rows.length() <> p.mapHeight then
+        return Err("{what} has {rows.length()} rows, not {p.mapHeight}")
     var coloured := for i := 0 to 255 do false
     for y := 0 to p.mapHeight - 1 do
         let row := rows[y].items()
-        if length(row) <> p.mapWidth then
+        if row.length() <> p.mapWidth then
             return Err("{what}: row {y} doesn't have {p.mapWidth} cells")
         for x := 0 to p.mapWidth - 1 do
             let place := "{what}, cell {x},{y}"
             let code := try number(row[x], "code", first: 0, last: 255, what: place)
             let colour := Byte(try number(row[x], "color", first: 0, last: 15, what: place))
-            add(var p.map, UInt16(code))
-            add(var p.cellColours, colour)
+            p.map.add(UInt16(code))
+            p.cellColours.add(colour)
             if not coloured[code] then
                 coloured[code] := true
                 p.chars[code].colours[0] := colour
@@ -124,39 +124,39 @@ function member(key: String, value: JsonValue): Member
 { The lines for what Petmate has no room for, whatever the cells are. }
 procedure leaveOutExtras(p: Project, var leftOut: List[String])
     if p.displayMode = DisplayMode.MulticolourText then
-        add(var leftOut, "multicolour (written as hires)")
+        leftOut.add("multicolour (written as hires)")
     if p.displayMode = DisplayMode.EcmText then
-        add(var leftOut, "extended colour mode (written as hires)")
-    if length(p.chars) > 256 then
-        add(var leftOut, "{counted(length(p.chars) - 256, "chars")} past 256")
-    let materials := length(for c in p.chars do if c.material <> 0 then 1)
+        leftOut.add("extended colour mode (written as hires)")
+    if p.chars.length() > 256 then
+        leftOut.add("{counted(p.chars.length() - 256, "chars")} past 256")
+    let materials := (for c in p.chars do if c.material <> 0 then 1).length()
     if materials > 0 then
-        add(var leftOut, "materials of {counted(materials, "chars")}")
+        leftOut.add("materials of {counted(materials, "chars")}")
     if p.keyMap <> 0 then
-        add(var leftOut, "key map {p.keyMap}")
+        leftOut.add("key map {p.keyMap}")
     if hasBit(p.flexiGrid.settings, 7) then
-        add(var leftOut, "the flexi-grid")
-    if length(p.triggers) > 0 then
-        add(var leftOut, "the trigger map")
-    let colours := length(p.cellColours)
-    if colours > 0 and colours <> length(p.map) then
-        add(var leftOut, "the cell colours ({colours}, the map has {length(p.map)} cells)")
+        leftOut.add("the flexi-grid")
+    if p.triggers.length() > 0 then
+        leftOut.add("the trigger map")
+    let colours := p.cellColours.length()
+    if colours > 0 and colours <> p.map.length() then
+        leftOut.add("the cell colours ({colours}, the map has {p.map.length()} cells)")
 
 { The colour of map cell `i`, which shows the char `shape`. }
 function cellColour(p: Project, i: Integer, shape: Integer): Byte
-    if length(p.cellColours) = length(p.map) then
+    if p.cellColours.length() = p.map.length() then
         return p.cellColours[i]
     if p.colouring <> ColouringMethod.PerChar then
         return p.colours[0]
-    return if shape < length(p.chars) then p.chars[shape].colours[0] else 0
+    return if shape < p.chars.length() then p.chars[shape].colours[0] else 0
 
 { The chars of `p` as a charset of the workspace. }
 function fontJson(p: Project): JsonValue
     var bits: List[JsonValue] := []
     for i := 0 to 255 do
-        let c := if i < length(p.chars) then p.chars[i] else CharDef()
+        let c := if i < p.chars.length() then p.chars[i] else CharDef()
         for b in c.data do
-            add(var bits, number(Integer(b)))
+            bits.add(number(Integer(b)))
     let order := for i := 0 to 255 do number(i)
     let name := if p.screen.fontName <> "" then p.screen.fontName else "charset"
     let font := JsonObject([member("bits", JsonArray(bits)), member("charOrder", JsonArray(order))])
@@ -173,18 +173,18 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
         return Err("the project has TED colours (CharPad C16); convert them with toC64 first")
     if isBitmap(p) then
         return Err("Petmate has no bitmap modes")
-    if length(p.chars) = 0 then
+    if p.chars.length() = 0 then
         return Err("no chars")
     if p.tileSystem then
-        if length(p.cellColours) > 0 then
-            add(var leftOut, "the cell colours (they don't fit a tile map)")
+        if p.cellColours.length() > 0 then
+            leftOut.add("the cell colours (they don't fit a tile map)")
         p.cellColours := []
         p := try withoutTiles(p)
     let size := "{p.mapWidth} x {p.mapHeight}"
     if min(p.mapWidth, p.mapHeight) < 1 or max(p.mapWidth, p.mapHeight) > 1024 then
         return Err("the map is {size}; Petmate screens are 1 x 1 to 1024 x 1024")
-    if length(p.map) <> p.mapWidth * p.mapHeight then
-        return Err("map has {length(p.map)} cells, not {size}")
+    if p.map.length() <> p.mapWidth * p.mapHeight then
+        return Err("map has {p.map.length()} cells, not {size}")
     leaveOutExtras(p, var leftOut)
     let isEcm := p.displayMode = DisplayMode.EcmText
     var lost := 0
@@ -200,11 +200,11 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
             if code > 255 then
                 inc(var lost)
                 code := 0
-            add(var row, JsonObject([member("code", number(code)), member("color", number(colour))]))
-        add(var rows, JsonArray(row))
+            row.add(JsonObject([member("code", number(code)), member("color", number(colour))]))
+        rows.add(JsonArray(row))
     if lost > 0 then
         let cells := counted(lost, "map cells")
-        add(var leftOut, "{cells} using chars past 256 (now char 0)")
+        leftOut.add("{cells} using chars past 256 (now char 0)")
     let isRom := p.screen.romChars = "upper" or p.screen.romChars = "lower"
     var screen := [
         member("width", number(p.mapWidth)),
@@ -214,8 +214,8 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
         member("charset", JsonString(if isRom then p.screen.romChars else "custom_1")),
     ]
     if p.screen.name <> "" then
-        add(var screen, member("name", JsonString(p.screen.name)))
-    add(var screen, member("framebuf", JsonArray(rows)))
+        screen.add(member("name", JsonString(p.screen.name)))
+    screen.add(member("framebuf", JsonArray(rows)))
     let fonts: List[Member] := if isRom then [] else [member("custom_1", fontJson(p))]
     let workspace := JsonObject(
         [
@@ -225,14 +225,14 @@ export function toPetmate(p: Project, var leftOut: List[String]): Result[List[By
             member("customFonts", JsonObject(fonts)),
         ],
     )
-    return Ok(toBytes(toString(workspace)))
+    return Ok(workspace.toString().toBytes())
 
 { Looks like a Petmate workspace: a JSON object with framebufs. }
 export function isPetmate(data: List[Byte]): Boolean
     var start := 0
-    while start < length(data) and (data[start] = 32 or (data[start] >= 9 and data[start] <= 13)) do
+    while start < data.length() and (data[start] = 32 or (data[start] >= 9 and data[start] <= 13)) do
         inc(var start)
-    if start = length(data) or data[start] <> $7B then
+    if start = data.length() or data[start] <> $7B then
         return false
     let text := ofBytes(data)
-    return find(text, part: "\"framebufs\"") is Some(_) and find(text, part: "\"version\"") is Some(_)
+    return text.find(part: "\"framebufs\"") is Some(_) and text.find(part: "\"version\"") is Some(_)

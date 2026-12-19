@@ -17,7 +17,7 @@ function project(): Project
         map: [1, 0, 1],
         chars: for i := 1 to 4 do CharDef(),
         tiles: [
-            Tile(cells: [0, 1], name: toBytes("floor")),
+            Tile(cells: [0, 1], name: "floor".toBytes()),
             Tile(cells: [1, 1]),
             Tile(cells: [2, 3]),
         ],
@@ -27,7 +27,7 @@ function textOf(p: Project, what: String, source: String := "", crlf: Boolean :=
     return ofBytes(statsText(p, what, source: source, crlf: crlf).value())
 
 function linesOf(p: Project, what: String, source: String := ""): List[String]
-    return toLines(textOf(p, what, source: source))
+    return textOf(p, what, source: source).toLines()
 
 test "chars"
     let s := linesOf(project(), "chars", source: "level.ctm")
@@ -68,5 +68,5 @@ test "without tiles and mistakes"
     assert statsText(p, "sprites") is Err(_)
 
 test "CRLF"
-    assert find(textOf(project(), "tiles", crlf: true), part: "\r\n") is Some(_)
-    assert find(textOf(project(), "tiles"), part: "\r") is None
+    assert textOf(project(), "tiles", crlf: true).find(part: "\r\n") is Some(_)
+    assert textOf(project(), "tiles").find(part: "\r") is None

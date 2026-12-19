@@ -39,10 +39,10 @@ function charProject(
         c.colours[2] := Byte(5 + i)
         for j := 0 to 7 do
             c.data[j] := Byte(16 * i + j)
-        add(var p.chars, c)
+        p.chars.add(c)
     p.tiles := [
-        Tile(cells: [0, 1], tag: 7, name: toBytes("floor")),
-        Tile(cells: [2, $123], tag: 8, name: toBytes("say \"hi\"")),
+        Tile(cells: [0, 1], tag: 7, name: "floor".toBytes()),
+        Tile(cells: [2, $123], tag: 8, name: "say \"hi\"".toBytes()),
         Tile(cells: [$345, 2], tag: 9),
     ]
     let colours := [[9, 3, 4], [10, 5, 6], [11, 7, 1]]
@@ -61,7 +61,7 @@ function spriteProject(): SpriteProject
         var s := Sprite(attributes: Byte($80 + i))
         for j := 0 to 62 do
             s.data[j] := Byte(i)
-        add(var p.sprites, s)
+        p.sprites.add(s)
     p.tiles := [SpriteTile(cells: [0, 1], attributes: $10, tag: 4), SpriteTile(cells: [2, 0], tag: 5)]
     p.spriteAnims := [Animation(first: 0, last: 2, timer: 6, attributes: $10)]
     p.tileAnims := [Animation(first: 0, last: 1, timer: 3)]
@@ -97,18 +97,18 @@ function source(p: SpriteProject, o: SourceOptions): String
 
 { `line` is one of the lines of `text`. }
 function has(text, line: String): Boolean
-    return line in toLines(text)
+    return line in text.toLines()
 
 function contains(text, piece: String): Boolean
-    return find(text, part: piece) is Some(_)
+    return text.find(part: piece) is Some(_)
 
 function count(text, piece: String): Integer
     var n := 0
     var start := 0
     while true do
-        if find(text, part: piece, start: start) is Some(i) then
+        if text.find(part: piece, start: start) is Some(i) then
             inc(var n)
-            start := i + byteLength(piece)
+            start := i + piece.byteLength()
         else
             return n
     return n
@@ -132,8 +132,8 @@ test "constants and arrays"
         assert has(s, d), d
     assert has(s, "__export const unsigned char charset_data[] = \{")
     assert has(s, "    0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,")
-    for l in toLines(s) do
-        if startsWith(l, prefix: "#define") then
+    for l in s.toLines() do
+        if l.startsWith(prefix: "#define") then
             assert not contains(l, "$"), l
 
 test "parts, prefix and tile names"
@@ -149,7 +149,7 @@ test "parts, prefix and tile names"
 
 test "tile events"
     var p := charProject()
-    p.tiles[1].name := toBytes("say_hi")
+    p.tiles[1].name := "say_hi".toBytes()
     let s := source(p, opts(["tile-events"], stubs: true))
     assert has(s, "void chtl_floor_event(void);")
     assert has(s, "void chtl_floor_event(void) \{}")
@@ -191,7 +191,7 @@ test "mistakes"
     assert cOf(p, opts(["chars", "chars"])) is Err(_)
     assert cOf(p, opts(["sprites"])) is Err(_)
     var q := p
-    q.tiles[0].name := toBytes("int")
+    q.tiles[0].name := "int".toBytes()
     assert cOf(q, opts(["tile-events"], stubs: true)) is Err(_)
 
 { ----------------------------------------------------------------- SpritePad C source }
@@ -208,27 +208,27 @@ test "sprites: constants and arrays"
 
 { The program `name` on the PATH. }
 function onPath(name: String): Option[Path]
-    for folder in split(env("PATH").getOr(""), separator: ":") do
+    for folder in env("PATH").getOr("").split(separator: ":") do
         if folder <> "" then
-            let file := resolve(path(folder), rest: name)
-            if isFile(file) then
+            let file := path(folder).resolve(rest: name)
+            if file.isFile() then
                 return Some(file)
     return None
 
 procedure writeFile(dir: Path, name: String, content: String)
-    var f := create(resolve(dir, rest: name)).value()
-    assert write(f, toBytes(content)) is Ok(_)
-    _ := close(f)
+    var f := create(dir.resolve(rest: name)).value()
+    assert f.write(content.toBytes()) is Ok(_)
+    _ := f.close()
 
 function readFile(file: Path): List[Byte]
-    return readAllBytes(open(file).value()).value()
+    return open(file).value().readAllBytes().value()
 
 { Runs `program` with `args` in `dir`: whether it worked. What it wrote is shown if not. }
 function runs(tool: Path, args: List[String], dir: Path): Boolean
-    let log := resolve(dir, rest: "log.txt")
+    let log := dir.resolve(rest: "log.txt")
     let status := run(tool, args, output: Some(log), directory: Some(dir), timeout: Some(120000)).value()
     if status <> 0 then
-        writeln("{tool} {join(args, separator: " ")}: exit status {status}")
+        writeln("{tool} {args.join(separator: " ")}: exit status {status}")
         writeln(ofBytes(readFile(log)))
     return status = 0
 
@@ -242,11 +242,11 @@ test "oscar64 puts the parts at their addresses"
         writeFile(dir, "main.c", content: "#include \"level.h\"\nint main(void) \{ return lv_char_count; }\n")
         assert runs(oscar, ["main.c", "-o=out.prg"], dir)
         { The program loads at $0801; the file has its address in front. }
-        let prg := readFile(resolve(dir, rest: "out.prg"))
+        let prg := readFile(dir.resolve(rest: "out.prg"))
         let chars: List[Byte] := for i := 0 to 7 do prg[2 + $2000 - $801 + i]
         assert chars = [0, 1, 2, 3, 4, 5, 6, 7]
         let names := ofBytes(for i := 0 to 15 do prg[2 + $3000 - $801 + i])
         assert contains(names, "floor\u{0}")
-        assert removeTree(dir) is Ok(_)
+        assert dir.removeTree() is Ok(_)
     else
         writeln("skipped: no oscar64")

@@ -23,18 +23,18 @@ const
 
 export function splitMapPart(part: String): MapPart
     for base in ["map", "map-flags", "objects"] do
-        if not startsWith(part, prefix: "{base}:") then
+        if not part.startsWith(prefix: "{base}:") then
             continue
-        let name := slice(part, byteLength(base) + 1, byteLength(part))
+        let name := part.slice(base.byteLength() + 1, part.byteLength())
         for half in ["-lo", "-hi"] do
-            if base <> "objects" and endsWith(name, suffix: half) and byteLength(name) > 3 then
-                return MapPart(base: "{base}{half}", layer: slice(name, 0, byteLength(name) - 3))
+            if base <> "objects" and name.endsWith(suffix: half) and name.byteLength() > 3 then
+                return MapPart(base: "{base}{half}", layer: name.slice(0, name.byteLength() - 3))
         return MapPart(base: base, layer: name)
     return MapPart(base: part, layer: "")
 
 { Whether `a` and `b` are the same external tileset, listed twice. }
 function isSameSource(a, b: Tileset): Boolean
-    return a.source <> "" and b.source <> "" and normalize(path(a.source)) = normalize(path(b.source))
+    return a.source <> "" and b.source <> "" and path(a.source).normalize() = path(b.source).normalize()
 
 { The tile numbers of `gids`, counted from 0 in tileset `index`. }
 function tileNumbers(
@@ -46,12 +46,12 @@ function tileNumbers(
     var numbers: List[UInt16] := []
     for gid in gids do
         if gid = 0 then
-            add(var numbers, UInt16(t.emptyTile))
+            numbers.add(UInt16(t.emptyTile))
             continue
         let id := gid and IdMask
         { The tileset the number is in: the last one that starts at or before it. }
         var owner := -1
-        for i := 0 to length(t.tilesets) - 1 do
+        for i := 0 to t.tilesets.length() - 1 do
             let first := t.tilesets[i].firstGid
             if first <= id and (owner < 0 or first > t.tilesets[owner].firstGid) then
                 owner := i
@@ -62,7 +62,7 @@ function tileNumbers(
         let n := id - t.tilesets[owner].firstGid
         if n > $FFFF then
             return Err("tile number {n} doesn't fit in 16 bits")
-        add(var numbers, UInt16(n))
+        numbers.add(UInt16(n))
     return Ok(numbers)
 
 { The gids of `o.area`, or of the whole layer. }
@@ -71,14 +71,14 @@ function areaGids(layer: TileLayer, o: BinOptions): Result[List[Integer], String
     var gids: List[Integer] := []
     for y := a.y to a.y + a.height - 1 do
         for x := a.x to a.x + a.width - 1 do
-            add(var gids, layer.gids[y * layer.width + x])
+            gids.add(layer.gids[y * layer.width + x])
     return Ok(gids)
 
 { --------------------------------------------------------------------- objects }
 
 { Class, x and y (words), width and height, then a byte per field. }
 export function objectRecordSize(t: TiledMap): Integer
-    return 7 + length(t.objectFields)
+    return 7 + t.objectFields.length()
 
 { `v` pixels in units of `unitSize`: pixels round, tiles floor. }
 function inUnits(
@@ -117,8 +117,8 @@ function fieldByte(o: TiledObject, name: String, what: String): Result[Byte, Str
 export function objectRecords(t: TiledMap, layer: String): Result[List[Byte], String]
     let objects := (try objectLayer(t, layer)).objects
     let classes := objectClasses(t)
-    if length(classes) > NoClass then
-        let count := length(classes)
+    if classes.length() > NoClass then
+        let count := classes.length()
         return Err("the map has {count} object classes; at most 255 fit in a byte")
     if not t.objectPixels and min(t.tileWidth, t.tileHeight) <= 0 then
         return Err("the map has no tile size, so object positions can't be in tiles")
@@ -129,7 +129,7 @@ export function objectRecords(t: TiledMap, layer: String): Result[List[Byte], St
     for o in objects do
         let what := if o.name <> "" then "object {o.name} (id {o.id})" else "object {o.id}"
         var number := NoClass
-        for i := 0 to length(classes) - 1 do
+        for i := 0 to classes.length() - 1 do
             if classes[i] = o.class then
                 number := i
         writeU8(var w, Byte(number))
@@ -176,8 +176,8 @@ export function binPart(
     o: BinOptions := BinOptions(),
 ): Result[List[Byte], String]
     var p := splitMapPart(part)
-    if startsWith(part, prefix: "map:") and tileLayer(t, p.layer) is Err(_) then
-        let whole := slice(part, 4, byteLength(part))
+    if part.startsWith(prefix: "map:") and tileLayer(t, p.layer) is Err(_) then
+        let whole := part.slice(4, part.byteLength())
         if tileLayer(t, whole) is Ok(_) then
             { A layer that really is called x-lo. }
             p := MapPart(base: "map", layer: whole)
@@ -211,7 +211,7 @@ export function withMap(
     let layer := try tileLayer(t)
     let numbers := try tileNumbers(t, try tilesetIndex(t), layer.gids, layer.name)
     let thing := if base.tileSystem then "tile" else "char"
-    let count := if base.tileSystem then length(base.tiles) else length(base.chars)
+    let count := if base.tileSystem then base.tiles.length() else base.chars.length()
     for n in numbers do
         if Integer(n) >= count then
             let has := "the base project has {count} {thing}s"
@@ -220,15 +220,15 @@ export function withMap(
     p.map := numbers
     p.mapWidth := layer.width
     p.mapHeight := layer.height
-    let flipped := length(for g in layer.gids do if (g and FlipMask) <> 0 then 1)
+    let flipped := (for g in layer.gids do if (g and FlipMask) <> 0 then 1).length()
     if flipped > 0 then
-        add(var leftOut, "the flip flags of {counted(flipped, "cells")}")
-    if length(base.triggers) > 0 then
+        leftOut.add("the flip flags of {counted(flipped, "cells")}")
+    if base.triggers.length() > 0 then
         p.triggers := []
-        add(var leftOut, "the base project's trigger map")
-    if length(base.cellColours) > 0 then
+        leftOut.add("the base project's trigger map")
+    if base.cellColours.length() > 0 then
         p.cellColours := []
-        add(var leftOut, "the base project's cell colours")
+        leftOut.add("the base project's cell colours")
     return Ok(p)
 
 { A Tiled map of the map of `p`: one tile layer `map` and one tileset whose image, `sheet`
@@ -244,11 +244,11 @@ export function fromProject(
         return Err("the project has no map")
     let width := if p.tileSystem then p.tileWidth * 8 else 8
     let height := if p.tileSystem then p.tileHeight * 8 else 8
-    if length(p.cellColours) > 0 then
+    if p.cellColours.length() > 0 then
         let reason := "the tileset shows every char in one colour"
-        add(var leftOut, "the colour of each map cell ({reason})")
-    if length(p.triggers) > 0 then
-        add(var leftOut, "the trigger map")
+        leftOut.add("the colour of each map cell ({reason})")
+    if p.triggers.length() > 0 then
+        leftOut.add("the trigger map")
     let tileset := Tileset(
         name: if p.tileSystem then "tiles" else "chars",
         image: image,

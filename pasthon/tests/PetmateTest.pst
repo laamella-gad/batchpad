@@ -16,7 +16,7 @@ function petmate(p: Project): List[Byte]
     return toPetmate(p, var leftOut).value()
 
 function refused(text: String): Boolean
-    return parsePetmate(toBytes(text), 0) is Err(_)
+    return parsePetmate(text.toBytes(), 0) is Err(_)
 
 test "reads screens with the ROM charsets"
     let data := fileBytes("screens.petmate")
@@ -25,12 +25,12 @@ test "reads screens with the ROM charsets"
     assert p.screen.screens = 2
     assert p.displayMode = DisplayMode.HiresText and p.colouring = ColouringMethod.PerChar
     assert not p.tileSystem
-    assert p.mapWidth = 4 and p.mapHeight = 3 and length(p.map) = 12
+    assert p.mapWidth = 4 and p.mapHeight = 3 and p.map.length() = 12
     { cell 1,1 }
     assert p.map[5] = 15 and p.cellColours[5] = 2
     assert p.chipColours[0] = 6 and p.screen.border = 14
     assert p.screen.romChars = "upper" and p.screen.name = "title"
-    assert length(p.chars) = 256 and p.chars[3].data = [0, 0, 0, 0, 0, 0, 0, 0]
+    assert p.chars.length() = 256 and p.chars[3].data = [0, 0, 0, 0, 0, 0, 0, 0]
     { its first cell's colour }
     assert p.chars[3].colours[0] = 1
     { unused }
@@ -75,9 +75,9 @@ test "a CharPad project as a Petmate screen"
     p.chars[0].material := 1
     var leftOut: List[String] := []
     let j := parse(ofBytes(toPetmate(p, var leftOut).value())).value()
-    assert length(leftOut) = 2
-    assert find(leftOut[0], part: "multicolour") is Some(_)
-    assert find(leftOut[1], part: "materials") is Some(_)
+    assert leftOut.length() = 2
+    assert leftOut[0].find(part: "multicolour") is Some(_)
+    assert leftOut[1].find(part: "materials") is Some(_)
     let fb := member(j, "framebufs").items()[0]
     assert textOf(member(fb, "charset")) = Some("custom_1")
     assert integerOf(member(fb, "borderColor")) = Some(0)
