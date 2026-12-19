@@ -10,8 +10,9 @@ BatchPad turns that file into what your assembler or compiler wants: raw binary
 files to `incbin`, assembler source (64tass, acme, KickAssembler, ca65), or C
 source for oscar64. Run it from a makefile or a build script, so the project
 file stays the single source and the generated files are never edited by hand.
-It also converts between the editors' formats and versions, and makes previews
-and usage statistics. For the Shoot 'em-up Construction Kit
+It also converts between the editors' formats and versions, makes previews and
+usage statistics, and takes the graphics to PC tools as Aseprite files and Tiled
+maps. For the Shoot 'em-up Construction Kit
 ([SEUCK](https://www.c64-wiki.com/wiki/SEUCK)) it reads and writes the sprite
 and background files, and puts them back into a saved game, so you can draw
 them in CharPad and SpritePad instead.
@@ -30,13 +31,17 @@ Get the latest build from the [releases page](https://github.com/laamella-gad/ba
 - [Linux](https://github.com/laamella-gad/batchpad/releases/latest/download/batchpad-linux.tar.gz)
 - [Windows](https://github.com/laamella-gad/batchpad/releases/latest/download/batchpad-windows.zip)
 
-Or build it yourself with [Turbo Pasthon](https://github.com/matozoid/turbo_pasthon): `pst release pasthon/Batchpad.pst -o bin/batchpad`.
+Or build it yourself with [Turbo Pasthon](https://github.com/matozoid/turbo_pasthon)
+(v0.16, the release the builds use): `pst release pasthon/Batchpad.pst -o bin/batchpad`,
+or `--target windows -o bin/batchpad.exe`. `pst test pasthon/tests` runs the tests.
 
 ## Commands
 
 ```sh
 batchpad info level.ctm                          # what a project holds
 batchpad convert level.ctm level.ctt             # between formats and versions
+batchpad convert ships.spd ships.aseprite        # to Aseprite (also level.ctm, as a tilemap)
+batchpad convert level.ctm level.tmx             # to Tiled, with a tileset image
 batchpad bin level.ctm chars=chars.bin map=map.bin
 batchpad asm level.ctm -o level.s                # assembler source
 batchpad c level.ctm -o level.c --header level.h # C source for oscar64
@@ -50,14 +55,15 @@ batchpad inject game.I --sprites ships.spd --background level.ctm -o new.I
 ```
 
 Inputs: CharPad `.ctm`, CharPad C16 `.ctt`, SpritePad `.spd` and `.spr`,
-Spritemate `.spm`, Petmate `.petmate`, Tilemedo `.tmd`, Tiled `.tmx` and JSON, SEUCK `.A` and `.B`. The design is in
+Spritemate `.spm`, Petmate `.petmate`, Tilemedo `.tmd`, Tiled `.tmx` and JSON,
+SEUCK `.A`, `.B`, `.P00` and `.I`, BMP and PNG pictures. The design is in
 [docs/cli.md](docs/cli.md). Previews use VICE's palettes, pictured in
 [docs/palettes](docs/palettes/).
 
 ## Supported formats
 
 Details per family: [CharPad](docs/charpad.md), [SpritePad](docs/spritepad.md),
-[Tiled](docs/tiled.md), [import and export](docs/import-export.md). "Checked"
+[Tiled](docs/tiled.md), [Aseprite](docs/aseprite.md), [import and export](docs/import-export.md). "Checked"
 means every file of that version that came with the original programs reads
 correctly. Without it, the format follows the program's documentation (or
 decompiled code) only. Each CharPad and SpritePad release also reads all older
