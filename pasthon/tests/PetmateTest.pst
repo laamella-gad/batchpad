@@ -3,7 +3,7 @@ unit PetmateTest
 { Tests of `Petmate` (Petmate workspaces) on tests/files/petmate. `pst test pasthon/tests`
   runs them in this folder. }
 
-uses Ctm from "..", InOut from "..", Json, JsonRead from "..", Petmate from "..", RawBin from "..", Strings
+uses Ctm from "..", InOut from "..", Json, Petmate from "..", RawBin from "..", Strings
 
 function fileBytes(name: String): List[Byte]
     return readWhole("../../tests/files/petmate/{name}").value()
@@ -78,12 +78,12 @@ test "a CharPad project as a Petmate screen"
     assert leftOut.length() = 2
     assert leftOut[0].find(part: "multicolour") is Some(_)
     assert leftOut[1].find(part: "materials") is Some(_)
-    let fb := member(j, "framebufs").items()[0]
-    assert textOf(member(fb, "charset")) = Some("custom_1")
-    assert integerOf(member(fb, "borderColor")) = Some(0)
+    let fb := j.field("framebufs").items()[0]
+    assert fb.field("charset").string() = Some("custom_1")
+    assert fb.field("borderColor").integer() = Some(0)
     { colours per char now: the first cell's colour; char 1 first seen with 5 }
-    let cell := member(fb, "framebuf").items()[1].items()[0]
-    assert integerOf(member(cell, "color")) = Some(5)
+    let cell := fb.field("framebuf").items()[1].items()[0]
+    assert cell.field("color").integer() = Some(5)
     { tiles are expanded }
     p.tileSystem := true
     p.tileWidth := 1
