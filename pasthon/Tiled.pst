@@ -42,6 +42,9 @@ type
         { Row by row, flip bits included. }
         export gids: List[Integer]
         export properties: List[Property]
+        { The tile position of the first cell: not 0 only in infinite maps. }
+        export originX: Integer := 0
+        export originY: Integer := 0
 
     export ObjectLayer = record
         export name: String
@@ -201,6 +204,8 @@ function checkSize(
 function joined(layer: TileLayer, chunks: List[Chunk], what: String): Result[TileLayer, String]
     layer.width := 0
     layer.height := 0
+    layer.originX := 0
+    layer.originY := 0
     layer.gids := []
     if chunks.length() = 0 then
         return Ok(layer)
@@ -215,6 +220,8 @@ function joined(layer: TileLayer, chunks: List[Chunk], what: String): Result[Til
         y1 := max(y1, c.y + c.height)
     layer.width := x1 - x0
     layer.height := y1 - y0
+    layer.originX := x0
+    layer.originY := y0
     _ := try checkSize(what, layer.width, height: layer.height, most: MaxSpan)
     layer.gids := for i := 1 to layer.width * layer.height do 0
     for c in chunks do

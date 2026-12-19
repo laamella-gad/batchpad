@@ -94,7 +94,7 @@ function objectJson(o: TiledObject): JsonValue
     putProperties(var j, ownProperties(o))
     return JsonObject(j)
 
-function layerJson(l: Layer, id: Integer): JsonValue
+function layerJson(l: Layer, id: Integer, m: TiledMap): JsonValue
     let name := case l of
         TileLayer(t): t.name
         ObjectLayer(o): o.name
@@ -108,9 +108,23 @@ function layerJson(l: Layer, id: Integer): JsonValue
     case l of
         TileLayer(t):
             put(var j, "type", JsonString("tilelayer"))
-            put(var j, "width", number(t.width))
-            put(var j, "height", number(t.height))
-            put(var j, "data", JsonArray(for gid in t.gids do number(gid)))
+            { An infinite map's layer is as large as the map, its cells one chunk at its origin. }
+            put(var j, "width", number(if m.infinite then m.width else t.width))
+            put(var j, "height", number(if m.infinite then m.height else t.height))
+            let data := JsonArray(for gid in t.gids do number(gid))
+            if m.infinite then
+                var chunks: List[JsonValue] := []
+                if t.width > 0 and t.height > 0 then
+                    var c: List[Member] := []
+                    put(var c, "x", number(t.originX))
+                    put(var c, "y", number(t.originY))
+                    put(var c, "width", number(t.width))
+                    put(var c, "height", number(t.height))
+                    put(var c, "data", data)
+                    chunks.add(JsonObject(c))
+                put(var j, "chunks", JsonArray(chunks))
+            else
+                put(var j, "data", data)
             putProperties(var j, t.properties)
         ObjectLayer(o):
             put(var j, "type", JsonString("objectgroup"))
@@ -127,7 +141,7 @@ export function toTiledJson(m: TiledMap): List[Byte]
     put(var j, "version", JsonString(WriterVersion))
     put(var j, "orientation", JsonString("orthogonal"))
     put(var j, "renderorder", JsonString("right-down"))
-    put(var j, "infinite", JsonBoolean(false))
+    put(var j, "infinite", JsonBoolean(m.infinite))
     put(var j, "width", number(m.width))
     put(var j, "height", number(m.height))
     put(var j, "tilewidth", number(m.tileWidth))
@@ -135,7 +149,7 @@ export function toTiledJson(m: TiledMap): List[Byte]
     put(var j, "nextlayerid", number(count + 1))
     put(var j, "nextobjectid", number(1))
     put(var j, "tilesets", JsonArray(for t in m.tilesets do tilesetJson(t)))
-    put(var j, "layers", JsonArray(for i := 0 to count - 1 do layerJson(m.layers[i], i + 1)))
+    put(var j, "layers", JsonArray(for i := 0 to count - 1 do layerJson(m.layers[i], i + 1, m)))
     putProperties(var j, m.properties)
     return "{prettyJson(JsonObject(j))}\n".toBytes()
 
@@ -184,19 +198,30 @@ procedure writeTileset(var w: Writer, t: Tileset)
             w.writeEnd()
     w.writeEnd()
 
-procedure writeTileLayer(var w: Writer, l: TileLayer, id: Integer)
+procedure writeTileLayer(var w: Writer, l: TileLayer, id: Integer, m: TiledMap)
     w.writeStart("layer")
     writeNumber(var w, "id", id)
     w.writeAttribute("name", value: l.name)
-    writeNumber(var w, "width", l.width)
-    writeNumber(var w, "height", l.height)
+    { An infinite map's layer is as large as the map, its cells one chunk at its origin. }
+    writeNumber(var w, "width", if m.infinite then m.width else l.width)
+    writeNumber(var w, "height", if m.infinite then m.height else l.height)
     writeProperties(var w, l.properties)
     w.writeStart("data")
     w.writeAttribute("encoding", value: "csv")
     let rows := (for y := 0 to l.height - 1 do (for x := 0 to l.width - 1 do "{l.gids[y * l.width + x]}").join(
         separator: ",",
     ))
-    w.writeText("\n{rows.join(separator: ",\n")}\n")
+    let text := "\n{rows.join(separator: ",\n")}\n"
+    if not m.infinite then
+        w.writeText(text)
+    else if l.width > 0 and l.height > 0 then
+        w.writeStart("chunk")
+        writeNumber(var w, "x", l.originX)
+        writeNumber(var w, "y", l.originY)
+        writeNumber(var w, "width", l.width)
+        writeNumber(var w, "height", l.height)
+        w.writeText(text)
+        w.writeEnd()
     w.writeEnd()
     w.writeEnd()
 
@@ -231,7 +256,7 @@ export function toTmx(m: TiledMap): List[Byte]
     writeNumber(var w, "height", m.height)
     writeNumber(var w, "tilewidth", m.tileWidth)
     writeNumber(var w, "tileheight", m.tileHeight)
-    writeNumber(var w, "infinite", 0)
+    writeNumber(var w, "infinite", if m.infinite then 1 else 0)
     writeNumber(var w, "nextlayerid", m.layers.length() + 1)
     writeNumber(var w, "nextobjectid", 1)
     writeProperties(var w, m.properties)
@@ -240,7 +265,7 @@ export function toTmx(m: TiledMap): List[Byte]
     for i := 0 to m.layers.length() - 1 do
         case m.layers[i] of
             TileLayer(t):
-                writeTileLayer(var w, t, i + 1)
+                writeTileLayer(var w, t, i + 1, m)
             ObjectLayer(o):
                 w.writeStart("objectgroup")
                 writeNumber(var w, "id", i + 1)
