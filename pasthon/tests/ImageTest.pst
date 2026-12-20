@@ -193,7 +193,7 @@ function decodeGif(gif: List[Byte]): DecodedGif
                 assert false, "unknown block {gif[at]}"
     return d
 
-function contains(data: List[Byte], wanted: List[Byte]): Boolean
+function hasBytes(data: List[Byte], wanted: List[Byte]): Boolean
     for i := 0 to data.length() - wanted.length() do
         if part(data, i, stop: i + wanted.length()) = wanted then
             return true
@@ -209,7 +209,7 @@ test "frames, delay and loop"
     assert d.frames[1] = repeatedNumber(15, count: 24)
     assert (for i := 0 to 5 do d.frames[0][i]) = [0, 0, 1, 1, 2, 2]
     assert (for i := 18 to 23 do d.frames[0][i]) = [3, 3, 4, 4, 5, 5]
-    assert contains(toGif([a], Vice, 7), wanted: "NETSCAPE2.0".toBytes())
+    assert hasBytes(toGif([a], Vice, 7), wanted: "NETSCAPE2.0".toBytes())
 
 test "long frames: the code size grows and the table is reset"
     var image := newPicture(150, height: 150, fill: 0)

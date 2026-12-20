@@ -99,7 +99,7 @@ function text(p: SpriteProject, o: SourceOptions := SourceOptions()): String
 function has(text, line: String): Boolean
     return line in text.toLines()
 
-function contains(text, piece: String): Boolean
+function hasText(text, piece: String): Boolean
     return text.find(part: piece) is Some(_)
 
 function count(text, piece: String): Integer
@@ -145,8 +145,8 @@ function bits(f: CellFormat): BinOptions
 
 test "64tass, what Export All writes"
     let s := text(charProject(), SourceOptions(bin: bits(CellFormat.Bits16)))
-    assert contains(s, "; Display mode : Text (Multi-colour).")
-    assert contains(s, "; Matrix colouring method : Per Tile.")
+    assert hasText(s, "; Display mode : Text (Multi-colour).")
+    assert hasText(s, "; Matrix colouring method : Per Tile.")
     let constants := [
         "colr_vic_bg0 = 6", "colr_vic_bg1 = 11", "colr_vic_bg2 = 12", "colr_cmxlo_proj = 14", "char_count = 3",
         "tile_count = 3", "tile_wid = 2", "tile_hei = 1", "map_wid = 3", "map_hei = 2", "map_wid_chrs = 6",
@@ -169,8 +169,8 @@ test "64tass, what Export All writes"
         assert defines(s, label), label
     assert not defines(s, "charset_attrib_L2_data")  { text mode }
     assert not defines(s, "chartileset_names")  { not in Export All }
-    assert not contains(s, "* =")
-    assert not contains(s, "addr_")
+    assert not hasText(s, "* =")
+    assert not hasText(s, "addr_")
     assert has(s, ".byte $00,$01,$02,$03,$04,$05,$06,$07,$10,$11,$12,$13,$14,$15,$16,$17")
     let total := "; 3 tiles, 2x1 (2) cells per tile, 16 bits per cell, split, total size is 12 ($c) bytes."
     assert has(s, total)
@@ -373,7 +373,7 @@ test "KickAssembler"
     assert has(s, ".segment Data")
     assert has(s, "* = addr_charset_data")
     assert everyOrgDefined(s)
-    assert not contains(s, ";")
+    assert not hasText(s, ";")
     assert has(s, "// \"floor\"")
     assert has(s, ".byte $66,$6c,$6f,$6f,$72,$00")
 
