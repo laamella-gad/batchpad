@@ -24,7 +24,7 @@ Issues live in `ISSUES.md` (format described at its top). When finishing work on
 
 ## Toolchain
 
-- Turbo Pasthon v0.18 (`PASTHON_REF` in `.github/workflows/release.yml`). `~/dev/turbo_pasthon/build/pst` is Pasthon's master: if it no longer builds the port, use the release `PASTHON_REF` (github.com/matozoid/turbo_pasthon/releases), or move the port on. Problems with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
+- Turbo Pasthon v0.19 (`PASTHON_REF` in `.github/workflows/release.yml`). `~/dev/turbo_pasthon/build/pst` is Pasthon's master: if it no longer builds the port, use the release `PASTHON_REF` (github.com/matozoid/turbo_pasthon/releases), or move the port on. Problems with Pasthon itself go in `~/dev/turbo_pasthon/docs/issues.md`.
 - Project is opened in IntelliJ IDEA (`.idea/`).
 
 ## Commands

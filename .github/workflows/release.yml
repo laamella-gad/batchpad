@@ -10,7 +10,7 @@ on:
 
 env:
   # The Turbo Pasthon release the port is built with (its pst, units and lib). Move it on when the port needs to.
-  PASTHON_REF: v0.18
+  PASTHON_REF: v0.19
 
 jobs:
   build:
