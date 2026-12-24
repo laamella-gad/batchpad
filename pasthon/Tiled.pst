@@ -129,15 +129,14 @@ const
 { --------------------------------------------------------------------- tile data }
 
 function csvCells(text: String, what: String): Result[List[Integer], String]
-    var gids: List[Integer] := []
-    for part in text.split(separator: ",") do
+    let gids := for part in text.split(separator: ",") do
         let digits := part.trim()
         if digits = "" then
             continue
-        let gid := parseInteger(digits).getOr(-1)
+        let gid := Integer.parse(digits).getOr(-1)
         if gid < 0 or gid > LastGid then
             return Err("{what}: not a tile number: {digits}")
-        gids.add(gid)
+        gid
     return Ok(gids)
 
 function base64Cells(
@@ -162,11 +161,10 @@ function base64Cells(
             Err(message): return Err("{what}: {message}")
     if data.length() mod 4 <> 0 then
         return Err("{what}: the data is not a whole number of cells")
-    var gids: List[Integer] := []
-    for i := 0 to data.length() div 4 - 1 do
+    let gids := for i := 0 to data.length() div 4 - 1 do
         let low := Integer(data[4 * i]) or (Integer(data[4 * i + 1]) shl 8)
         let high := Integer(data[4 * i + 2]) or (Integer(data[4 * i + 3]) shl 8)
-        gids.add(low or (high shl 16))
+        low or (high shl 16)
     return Ok(gids)
 
 function counted(gids: List[Integer], count: Integer, what: String): Result[List[Integer], String]
@@ -243,7 +241,7 @@ function integerOf(e: Element, name: String, default: Integer := 0): Result[Inte
     let text := attributeText(e, name)
     if text = "" then
         return Ok(default)
-    if parseInteger(text) is Ok(n) then
+    if Integer.parse(text) is Ok(n) then
         return Ok(n)
     return Err("<{tag(e)}> {name} is not a number: {text}")
 
@@ -251,7 +249,7 @@ function realOf(e: Element, name: String): Result[Real, String]
     let text := attributeText(e, name)
     if text = "" then
         return Ok(0.0)
-    if parseReal(text) is Ok(x) then
+    if Real.parse(text) is Ok(x) then
         return Ok(x)
     return Err("<{tag(e)}> {name} is not a number: {text}")
 
@@ -322,7 +320,7 @@ function xmlObject(e: Element): Result[TiledObject, String]
     )
     let gid := attributeText(e, "gid")
     if gid <> "" then
-        o.gid := parseInteger(gid).getOr(-1)
+        o.gid := Integer.parse(gid).getOr(-1)
         if o.gid < 0 or o.gid > LastGid then
             return Err("<object> gid is not a tile number: {gid}")
         o.given.add(ObjectField.Gid)
@@ -420,7 +418,7 @@ function withXmlLayers(m: TiledMap, e: Element, prefix: String): Result[TiledMap
 
 { Parses a whole .tmx file. }
 export function parseTmx(text: String): Result[TiledMap, String]
-    let parsed := Xml::parse(text)
+    let parsed := Document.parse(text)
     if parsed is Err(message) then
         return Err("not a Tiled map: {message}")
     let root := parsed.value().root
@@ -472,7 +470,7 @@ function valueText(j: JsonValue): String
         JsonNull(_):
             return ""
         JsonNumber(digits):
-            if j.integer() is None and parseReal(digits) is Ok(x) then
+            if j.integer() is None and Real.parse(digits) is Ok(x) then
                 return "{x}"
             return digits
         else:
@@ -558,12 +556,11 @@ function jsonCells(
         return Err("{what} has no data")
     case j.field("data") of
         JsonArray(numbers):
-            var gids: List[Integer] := []
-            for v in numbers do
+            let gids := for v in numbers do
                 let gid := v.integer().getOr(-1)
                 if gid < 0 or gid > LastGid then
                     return Err("{what}: not a tile number: {v.toString()}")
-                gids.add(gid)
+                gid
             return counted(gids, count, what)
         JsonString(text):
             return decoded(
@@ -640,7 +637,7 @@ function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[
 
 { Parses a whole Tiled JSON map (.tmj or .json). }
 export function parseTiledJson(text: String): Result[TiledMap, String]
-    let parsed := Json::parse(text)
+    let parsed := JsonValue.parse(text)
     if parsed is Err(message) then
         return Err("not a Tiled map: {message}")
     let j := parsed.value()
@@ -688,7 +685,7 @@ function externalTileset(t: Tileset, folder: String): Result[Tileset, String]
     let text := try readNamed(inFolder(folder, name: t.source), name: t.source, what: "tileset")
     var read := Tileset()
     if isXml(text) then
-        case Xml::parse(text) of
+        case Document.parse(text) of
             Err(message):
                 return Err("tileset {t.source} is not valid XML: {message}")
             Ok(doc):
@@ -696,7 +693,7 @@ function externalTileset(t: Tileset, folder: String): Result[Tileset, String]
                     return Err("tileset {t.source} is not a tileset")
                 read := try xmlTileset(doc.root)
     else
-        case Json::parse(text) of
+        case JsonValue.parse(text) of
             Err(message): return Err("tileset {t.source} is not valid JSON: {message}")
             Ok(j): read := try jsonTileset(j)
     read.firstGid := t.firstGid
@@ -709,7 +706,7 @@ function readTemplate(folder: String, name: String): Result[Template, String]
     var tileset := Tileset()
     var found: Option[TiledObject] := None
     if isXml(text) then
-        case Xml::parse(text) of
+        case Document.parse(text) of
             Err(message):
                 return Err("{what} is not valid XML: {message}")
             Ok(doc):
@@ -720,7 +717,7 @@ function readTemplate(folder: String, name: String): Result[Template, String]
                 for o in doc.root.children("object") do
                     found := Some(try xmlObject(o))
     else
-        case Json::parse(text) of
+        case JsonValue.parse(text) of
             Err(message):
                 return Err("{what} is not valid JSON: {message}")
             Ok(j):

@@ -60,9 +60,9 @@ function choice(p: Parsed, name: String, names: List[String]): Integer
 function parseAddress(s: String): Result[Integer, Failure]
     let size := s.byteLength()
     let address := (
-        if s.startsWith(prefix: "$") then parseInteger(s.slice(1, size), base: 16)
-        else if s.toLowerCase().startsWith(prefix: "0x") then parseInteger(s.slice(2, size), base: 16)
-        else parseInteger(s)
+        if s.startsWith(prefix: "$") then Integer.parse(s.slice(1, size), base: 16)
+        else if s.toLowerCase().startsWith(prefix: "0x") then Integer.parse(s.slice(2, size), base: 16)
+        else Integer.parse(s)
     )
     let n := address.getOr(-1)
     if n < 0 or n > $FFFF then
@@ -72,7 +72,7 @@ function parseAddress(s: String): Result[Integer, Failure]
 function parseArea(s: String): Result[Option[Area], Failure]
     if s = "" then
         return Ok(None)
-    let numbers := for part in s.split(separator: ",") do parseInteger(part)
+    let numbers := for part in s.split(separator: ",") do Integer.parse(part)
     if numbers.length() <> 4 or numbers.any(n => n is Err(_)) then
         return badUsage("--area must be X,Y,W,H, not {s}")
     let n := for r in numbers do r.value()
@@ -83,7 +83,7 @@ function parseSize(p: Parsed, name: String): Result[Pair[Integer, Integer], Fail
     let s := given(p, name)
     if s = "" then
         return Ok(Pair(first: 0, second: 0))
-    let n := for part in s.toLowerCase().split(separator: "x") do parseInteger(part).getOr(0)
+    let n := for part in s.toLowerCase().split(separator: "x") do Integer.parse(part).getOr(0)
     if n.length() <> 2 or n[0] < 1 or n[1] < 1 then
         return badUsage("--{name} must be WxH, not {s}")
     return Ok(Pair(first: n[0], second: n[1]))
@@ -393,7 +393,7 @@ function readParts(
 
 { The number given for option `name`, from `first` to `last`. }
 function numberIn(p: Parsed, name: String, first, last: Integer): Option[Integer]
-    if parseInteger(given(p, name)) is Ok(n) then
+    if Integer.parse(given(p, name)) is Ok(n) then
         if n >= first and n <= last then
             return Some(n)
     return None
@@ -405,7 +405,7 @@ function scaleOf(p: Parsed): Result[Integer, Failure]
 
 function runPicture(p: Parsed): Result[List[Output], Failure]
     let scale := try scaleOf(p)
-    let columns := parseInteger(given(p, "columns")).getOr(0)
+    let columns := Integer.parse(given(p, "columns")).getOr(0)
     if given(p, "columns") <> "" and columns < 1 then
         return badUsage("--columns must be a positive number, not {given(p, "columns")}")
     let input := given(p, "input")
@@ -441,7 +441,7 @@ function runGif(p: Parsed): Result[List[Output], Failure]
     if tick = 0 then
         return badUsage("--tick must be 1-1000 milliseconds, not {given(p, "tick")}")
     let numberText := given(p, if tiles then "tile-anim" else "anim")
-    let number := parseInteger(numberText).getOr(-1)
+    let number := Integer.parse(numberText).getOr(-1)
     if number < 0 then
         return badUsage("the animation number must be 0 or more, not {numberText}")
     let paletteFile := given(p, "palette")
@@ -499,7 +499,7 @@ function runFromImage(p: Parsed): Result[List[Output], Failure]
     let palette := if paletteFile = "" then Vice else try about(input, readPalette(paletteFile))
     let data := try about(input, readWhole(input))
     let tiles := given(p, "tiles")
-    let size := for part in tiles.toLowerCase().split(separator: "x") do parseInteger(part).getOr(0)
+    let size := for part in tiles.toLowerCase().split(separator: "x") do Integer.parse(part).getOr(0)
     if tiles <> "" then
         if not isCtmFormat then
             return badUsage("--tiles is for CharPad output")

@@ -10,7 +10,7 @@ const
     export ColouringNames = ["project", "tile", "char"]
 
 function colourValue(name: String, value: String, last: Integer): Result[Byte, String]
-    let n := parseInteger(value).getOr(-1)
+    let n := Integer.parse(value).getOr(-1)
     if n < 0 or n > last then
         return Err("{name} must be 0-{last}, not {value}")
     return Ok(Byte(n))
@@ -26,7 +26,7 @@ function withFlexiGrid(p: Project, value: String): Result[Project, String]
     if value = "off" then
         p.flexiGrid.settings := p.flexiGrid.settings and $7F
         return Ok(p)
-    let sizes := for part in value.split(separator: ",") do parseInteger(part).getOr(0)
+    let sizes := for part in value.split(separator: ",") do Integer.parse(part).getOr(0)
     if sizes.length() <> 2 or sizes.any(n => n < 1 or n > 256) then
         return Err("flexi-grid must be W,H (1-256 each) or off, not {value}")
     p.flexiGrid.width := UInt16(sizes[0])
@@ -69,7 +69,7 @@ export function withSetting(p: Project, name: String, value: String): Result[Pro
     return Ok(p)
 
 function overlayDistance(name: String, value: String): Result[Int16, String]
-    let n := parseInteger(value).getOr(MaxInteger)
+    let n := Integer.parse(value).getOr(MaxInteger)
     if n < -32768 or n > 32767 then
         return Err("{name} must be -32768 to 32767, not {value}")
     return Ok(Int16(n))
@@ -138,7 +138,7 @@ export function withSetting(m: TiledMap, name: String, value: String): Result[Ti
         "tileset":
             m.tilesetName := value
         "empty-tile":
-            let n := parseInteger(value).getOr(-1)
+            let n := Integer.parse(value).getOr(-1)
             if n < 0 or n > $FFFF then
                 return Err("empty-tile must be 0 to 65535, not {value}")
             m.emptyTile := n

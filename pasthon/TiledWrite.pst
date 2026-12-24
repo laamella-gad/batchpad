@@ -25,10 +25,10 @@ function propertyJson(p: Property): JsonValue
     var value: JsonValue := JsonString(p.value)
     case p.kind of
         "int", "object":
-            if parseInteger(p.value) is Ok(n) then
+            if Integer.parse(p.value) is Ok(n) then
                 value := number(n)
         "float":
-            if parseReal(p.value) is Ok(x) then
+            if Real.parse(p.value) is Ok(x) then
                 value := number(x)
         "bool":
             value := JsonBoolean(p.value = "true")
@@ -276,4 +276,4 @@ export function toTmx(m: TiledMap): List[Byte]
                 w.writeEnd()
     w.writeEnd()
     { What was just written always reads back; that way it can be indented. }
-    return "{Xml::parse(w.text()).value().toXml(indent: " ")}\n".toBytes()
+    return "{Document.parse(w.text()).value().toXml(indent: " ")}\n".toBytes()

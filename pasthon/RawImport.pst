@@ -123,12 +123,11 @@ function joinedCells(
     if high.length() <> expected then
         let cells := "{low.length()} cells of {cellFormatName(o.cells)} bits"
         return Err("{what}-hi: {high.length()} bytes, expected {expected} for {cells}")
-    var cells: List[UInt16] := []
-    for i := 0 to low.length() - 1 do
+    let cells := for i := 0 to low.length() - 1 do
         var h := if words then high[i] else high[i div 2]
         if not words then
             h := if i mod 2 = 0 then h shr 4 else h and $0F
-        cells.add(UInt16(low[i]) or (UInt16(h) shl 8))
+        UInt16(low[i]) or (UInt16(h) shl 8)
     return Ok(cells)
 
 function hasCells(parts: PartFiles, what: String): Boolean

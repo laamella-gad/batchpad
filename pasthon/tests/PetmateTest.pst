@@ -74,7 +74,7 @@ test "a CharPad project as a Petmate screen"
     p.displayMode := DisplayMode.MulticolourText
     p.chars[0].material := 1
     var leftOut: List[String] := []
-    let j := parse(ofBytes(toPetmate(p, var leftOut).value())).value()
+    let j := JsonValue.parse(ofBytes(toPetmate(p, var leftOut).value())).value()
     assert leftOut.length() = 2
     assert leftOut[0].find(part: "multicolour") is Some(_)
     assert leftOut[1].find(part: "materials") is Some(_)

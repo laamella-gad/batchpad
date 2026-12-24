@@ -89,7 +89,7 @@ export function parsePalette(text: String): Result[Palette, String]
         let valid := hex.startsWith(prefix: "#") and hex.byteLength() = 7
         if not valid or not digits.all(c => c.isHexDigit()) then
             return Err("colour {palette.length()}: expected #RRGGBB, found {hex}")
-        palette.add(parseInteger(digits, base: 16).value())
+        palette.add(Integer.parse(digits, base: 16).value())
     if palette.length() <> 16 then
         return Err("a palette has 16 colours, found {palette.length()}")
     return Ok(palette)

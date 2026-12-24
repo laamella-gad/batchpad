@@ -85,7 +85,7 @@ function parseSprite(j: JsonValue, i: Integer): Result[Sprite, String]
   overlay) and the three shared colours; the rest (names, the drawing pen, animation
   settings) is not kept. }
 export function parseSpm(data: List[Byte]): Result[SpriteProject, String]
-    let parsed := parse(ofBytes(data))
+    let parsed := JsonValue.parse(ofBytes(data))
     if parsed is Err(message) then
         return Err("not a Spritemate project: {message}")
     let j := parsed.value()

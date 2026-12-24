@@ -101,12 +101,11 @@ function layerMap(data: List[Byte], compression: String, width: Integer): Result
 
 { The cells of `data`: 4 bytes each, low byte first. }
 function cellsOf(data: List[Byte]): List[Integer]
-    var cells: List[Integer] := []
-    for i := 0 to data.length() div 4 - 1 do
+    let cells := for i := 0 to data.length() div 4 - 1 do
         var n := 0
         for k := 3 downto 0 do
             n := n * 256 + Integer(data[4 * i + k])
-        cells.add(n)
+        n
     return cells
 
 test "a zlib layer of dynamic blocks"

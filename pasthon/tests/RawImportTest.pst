@@ -83,11 +83,10 @@ test "round trip of everything with 16-bit cells"
     let names := ["chars", "char-attribs", "tiles-lo", "tiles-hi", "tile-tags", "map-lo", "map-hi"]
     let o := ImportOptions(cells: CellFormat.Bits16, tileWidth: 2, tileHeight: 1, mapWidth: 3, mapHeight: 2)
     let q := importCtm(exported(p, names, BinOptions(cells: CellFormat.Bits16)), o, importedCtm()).value()
-    var expected: List[CharDef] := []
-    for c in p.chars do
+    let expected := for c in p.chars do
         var e := CharDef(data: c.data, material: c.material)
         e.colours[0] := c.colours[0]
-        expected.add(e)
+        e
     assert q.chars = expected
     assert q.colouring = ColouringMethod.PerChar
     assert q.tileSystem and q.tileWidth = 2 and q.tileHeight = 1

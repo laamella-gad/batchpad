@@ -114,12 +114,11 @@ function readBmpPalette(data: List[Byte], h: BmpHeader): Palette
     let full := 1 shl h.bits
     let count := if h.used > 0 and h.used <= full then h.used else full
     let entry := if isCore(h) then 3 else 4
-    var palette: Palette := []
-    for i := 0 to count - 1 do
+    let palette := for i := 0 to count - 1 do
         let at := 14 + h.headerSize + entry * i
         if at + 3 > data.length() or at + 3 > h.offset then
             break
-        palette.add(lowFirst(data, at, count: 3).value())
+        lowFirst(data, at, count: 3).value()
     return palette
 
 { The bits of `mask` in `v`, scaled to 0-255. }

@@ -106,7 +106,7 @@ function fieldByte(o: TiledObject, name: String, what: String): Result[Byte, Str
         return Ok(0)
     if found.kind = "bool" then
         return Ok(Byte(if found.value = "true" then 1 else 0))
-    if parseInteger(found.value) is Ok(n) then
+    if Integer.parse(found.value) is Ok(n) then
         if n < -128 or n > 255 then
             return Err("{what}: {name} {n} doesn't fit in a byte")
         return Ok(Byte(n and $FF))
@@ -156,7 +156,7 @@ function tileTags(s: Tileset): Result[List[Byte], String]
         let text := propertyValue(k.properties, "tag")
         if text = "" then
             continue
-        if parseInteger(text) is Ok(n) then
+        if Integer.parse(text) is Ok(n) then
             if n < 0 or n > 255 then
                 return Err("tile {k.id}: tag {n} doesn't fit in a byte")
             if k.id < 0 then

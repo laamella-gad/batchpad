@@ -32,7 +32,7 @@ Get the latest build from the [releases page](https://github.com/laamella-gad/ba
 - [Windows](https://github.com/laamella-gad/batchpad/releases/latest/download/batchpad-windows.zip)
 
 Or build it yourself with [Turbo Pasthon](https://github.com/matozoid/turbo_pasthon)
-(v0.19, the release the builds use): `pst release pasthon/Batchpad.pst -o bin/batchpad`,
+(v0.20, the release the builds use): `pst release pasthon/Batchpad.pst -o bin/batchpad`,
 or `--target windows -o bin/batchpad.exe`. `pst test pasthon/tests` runs the tests.
 
 ## Commands

@@ -69,7 +69,7 @@ function withFont(
 
 { Reads screen `screen` (from 0) of a Petmate workspace. }
 export function parsePetmate(data: List[Byte], screen: Integer): Result[Project, String]
-    let parsed := parse(ofBytes(data))
+    let parsed := JsonValue.parse(ofBytes(data))
     if parsed is Err(message) then
         return Err("not a Petmate workspace: {message}")
     let workspace := parsed.value()

@@ -19,7 +19,7 @@ function spmBytes(p: SpriteProject): List[Byte]
     return toSpm(p, var leftOut).value()
 
 function json(data: List[Byte]): JsonValue
-    return parse(ofBytes(data)).value()
+    return JsonValue.parse(ofBytes(data)).value()
 
 function refused(text: String): Boolean
     return parseSpm(text.toBytes()) is Err(_)

@@ -159,7 +159,7 @@ export function loadProject(
     for s in settings do
         if s.startsWith(prefix: "screen=") then
             let value := s.slice(7, s.byteLength())
-            let number := parseInteger(value).getOr(-1)
+            let number := Integer.parse(value).getOr(-1)
             if number < 0 then
                 return Err("screen must be 0 or more, not {value}")
             screen := Some(number)
@@ -178,7 +178,7 @@ export function formatOf(path: String): Option[String]
 export function formatVersion(format: String, prefix: String): Option[Integer]
     if format.startsWith(prefix) then
         let digits := format.slice(prefix.byteLength(), format.byteLength())
-        if parseInteger(digits) is Ok(version) then
+        if Integer.parse(digits) is Ok(version) then
             return Some(version)
     return None
 
