@@ -350,10 +350,9 @@ export function parsePng(d: List[Byte]): Result[ColourPicture, String]
     let channels := try channelsOf(png)
     let bits := channels * png.depth
     let most := (png.width * bits div 8 + 2) * png.height * 2 + 1024
-    let inflated := png.data.decompress(Format.Zlib, maxSize: Some(most))
-    if inflated is Err(message) then
-        return Err("the PNG's image data: {message}")
-    var data := inflated.value()
+    var data := case png.data.decompress(Format.Zlib, maxSize: Some(most)) of
+        Ok(v): v
+        Err(message): return Err("the PNG's image data: {message}")
     let count := png.width * png.height
     var picture := ColourPicture(
         width: png.width,
@@ -461,7 +460,7 @@ type
         distances: List[Integer]
 
 function distancesIn(palette: Palette): List[Integer]
-    let distances := for a in palette for b in palette do distance(a, b)
+    let distances := for a in palette, b in palette do distance(a, b)
     return distances
 
 { The `w` x `h` pixels at x0,y0; outside the picture `back`. }

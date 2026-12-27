@@ -105,7 +105,7 @@ function tileColours(p: Project): List[List[Byte]]
     return for t in p.tiles do t.colours.collect()
 
 function words(values: List[Integer]): List[Byte]
-    return for v in values for i := 0 to 1 do Byte((v shr (8 * i)) and $FF)
+    return for v in values, i := 0 to 1 do Byte((v shr (8 * i)) and $FF)
 
 { A V9 file: a 40 x 25 flexi-grid in red, colours 6 11 12 15 1 2 3, then `body`. }
 function v9(mode, colouring, flags: Integer, body: List[Byte]): List[Byte]
@@ -757,7 +757,7 @@ test "V1: bigger tiles are cut"
     p.tileHeight := 4
     for i := 0 to p.tiles.length() - 1 do
         let cells := p.tiles[i].cells
-        p.tiles[i].cells := for y := 0 to 3 for x := 0 to 4 do cells[y * 4 + min(x, 3)]
+        p.tiles[i].cells := for y := 0 to 3, x := 0 to 4 do cells[y * 4 + min(x, 3)]
     assert leftOutOf(p, 1) = ["tile cells past 4 x 4 (V1 has 4 x 4 tiles; the tiles are 5 x 4)"]
     assert again(p, 1).tiles = project("ctm1/mctext_project").tiles
 

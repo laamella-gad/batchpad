@@ -418,10 +418,9 @@ function withXmlLayers(m: TiledMap, e: Element, prefix: String): Result[TiledMap
 
 { Parses a whole .tmx file. }
 export function parseTmx(text: String): Result[TiledMap, String]
-    let parsed := Document.parse(text)
-    if parsed is Err(message) then
-        return Err("not a Tiled map: {message}")
-    let root := parsed.value().root
+    let root := case Document.parse(text) of
+        Ok(document): document.root
+        Err(message): return Err("not a Tiled map: {message}")
     if tag(root) <> "map" then
         return Err("not a Tiled map (no <map>)")
     let orientation := attributeText(root, "orientation")
@@ -637,10 +636,9 @@ function withJsonLayers(m: TiledMap, layers: JsonValue, prefix: String): Result[
 
 { Parses a whole Tiled JSON map (.tmj or .json). }
 export function parseTiledJson(text: String): Result[TiledMap, String]
-    let parsed := JsonValue.parse(text)
-    if parsed is Err(message) then
-        return Err("not a Tiled map: {message}")
-    let j := parsed.value()
+    let j := case JsonValue.parse(text) of
+        Ok(v): v
+        Err(message): return Err("not a Tiled map: {message}")
     if not hasMember(j, "layers") or not hasMember(j, "tilewidth") then
         return Err("not a Tiled map (no layers or tilewidth)")
     let orientation := j.field("orientation").string().getOr("orthogonal")

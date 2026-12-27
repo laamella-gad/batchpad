@@ -571,7 +571,7 @@ export function cutCells(
     width: Integer,
     height: Integer,
 ): List[UInt16]
-    return (for y := 0 to height - 1 for x := 0 to width - 1 do cells[y * oldWidth + x])
+    return (for y := 0 to height - 1, x := 0 to width - 1 do cells[y * oldWidth + x])
 
 function withTileSize(p: Project, width, height: Integer): Project
     for i := 0 to p.tiles.length() - 1 do

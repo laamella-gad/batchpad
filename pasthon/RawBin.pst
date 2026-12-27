@@ -118,7 +118,7 @@ export function checkedArea(width, height: Integer, o: BinOptions): Result[Area,
 
 { The cells of `a` in a map `width` wide. }
 export function areaCells(map: List[UInt16], width: Integer, a: Area): List[UInt16]
-    return (for y := a.y to a.y + a.height - 1 for x := a.x to a.x + a.width - 1 do map[y * width + x])
+    return (for y := a.y to a.y + a.height - 1, x := a.x to a.x + a.width - 1 do map[y * width + x])
 
 function mapCells(p: Project, map: List[UInt16], o: BinOptions): Result[List[UInt16], String]
     let a := try checkedArea(p.mapWidth, p.mapHeight, o)
@@ -204,8 +204,8 @@ function colourMap(p: Project, o: BinOptions): Result[List[Byte], String]
     let width := if p.tileSystem then p.tileWidth else 1
     let height := if p.tileSystem then p.tileHeight else 1
     let colours := (
-        for y := a.y * height to (a.y + a.height) * height - 1
-        for x := a.x * width to (a.x + a.width) * width - 1
+        for y := a.y * height to (a.y + a.height) * height - 1,
+            x := a.x * width to (a.x + a.width) * width - 1
         do colourAt(p, x, y)
     )
     return Ok(colours)
@@ -257,7 +257,7 @@ export function binPart(
     case part of
         "chars":
             return Ok(
-                (for c in p.chars for b in c.data do b),
+                (for c in p.chars, b in c.data do b),
             )
         "char-attribs":
             return Ok(charAttributes(p))
@@ -267,7 +267,7 @@ export function binPart(
         "char-materials":
             return Ok(for c in p.chars do c.material)
         "tiles", "tiles-lo", "tiles-hi":
-            let all := (for t in p.tiles for c in t.cells do c)
+            let all := (for t in p.tiles, c in t.cells do c)
             return cellBytes(all, "tiles", part: part, o: o)
         "tile-attribs":
             return Ok(for t in p.tiles do layer1(t.colours, p, ColouringMethod.PerTile))
@@ -281,7 +281,7 @@ export function binPart(
         "submaps", "submaps-lo", "submaps-hi":
             _ := try needsWholeMap(o)
             let s := try subMaps(p)
-            let all := (for y := 0 to s.down - 1 for x := 0 to s.across - 1 for c in subMapCells(p, s, y, x: x) do c)
+            let all := (for y := 0 to s.down - 1, x := 0 to s.across - 1, c in subMapCells(p, s, y, x: x) do c)
             return cellBytes(all, "submaps", part: part, o: o)
         "colour-map":
             return colourMap(p, o)
@@ -333,7 +333,7 @@ export function binPart(
         "sprite-attribs":
             return Ok(for s in p.sprites do s.attributes)
         "tiles", "tiles-lo", "tiles-hi":
-            let all := (for t in p.tiles for c in t.cells do c)
+            let all := (for t in p.tiles, c in t.cells do c)
             return cellBytes(all, "tiles", part: part, o: o)
         "tile-attribs":
             return Ok(for t in p.tiles do t.attributes and $10)
