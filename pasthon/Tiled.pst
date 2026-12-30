@@ -223,10 +223,10 @@ function joined(layer: TileLayer, chunks: List[Chunk], what: String): Result[Til
     _ := try checkSize(what, layer.width, height: layer.height, most: MaxSpan)
     layer.gids := for i := 1 to layer.width * layer.height do 0
     for c in chunks do
-        for i := 0 to c.gids.length() - 1 do
+        for i, gid in c.gids.indexed() do
             let x := c.x - x0 + i mod c.width
             let y := c.y - y0 + i div c.width
-            layer.gids[y * layer.width + x] := c.gids[i]
+            layer.gids[y * layer.width + x] := gid
     return Ok(layer)
 
 { -------------------------------------------------------------------------- TMX }
@@ -843,7 +843,7 @@ export function objectClasses(m: TiledMap): List[String]
 export function tilesetIndex(m: TiledMap): Result[Integer, String]
     if m.tilesets.length() = 0 then
         return Err("the map has no tileset")
-    for i := 0 to m.tilesets.length() - 1 do
-        if m.tilesetName = "" or m.tilesets[i].name = m.tilesetName then
+    for i, t in m.tilesets.indexed() do
+        if m.tilesetName = "" or t.name = m.tilesetName then
             return Ok(i)
     return Err("the map has no tileset {m.tilesetName}")

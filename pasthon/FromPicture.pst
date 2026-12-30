@@ -211,8 +211,8 @@ function highFirst(data: List[Byte], at: Integer): Result[Integer, String]
 function startsWithBytes(data: List[Byte], prefix: List[Integer]): Boolean
     if data.length() < prefix.length() then
         return false
-    for i := 0 to prefix.length() - 1 do
-        if Integer(data[i]) <> prefix[i] then
+    for b, wanted in zip(data, b: prefix) do
+        if Integer(b) <> wanted then
             return false
     return true
 

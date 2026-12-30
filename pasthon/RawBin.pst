@@ -98,8 +98,8 @@ export function cellBytes(
                 return Ok(for v in values do Byte(v shr 8))
             { Two cells per byte: the even one in the high nibble. }
             var data: List[Byte] := []
-            for i := 0 to values.length() - 1 do
-                let n := Byte((values[i] shr 8) and $0F)
+            for i, v in values.indexed() do
+                let n := Byte((v shr 8) and $0F)
                 if i mod 2 = 0 then
                     data.add(n shl 4)
                 else

@@ -103,8 +103,8 @@ function charSheet(p: Project, count: Integer, columns: Integer): Picture
     return image
 
 procedure drawTile(var image: Picture, x, y: Integer, p: Project, tile: Integer)
-    for i := 0 to p.tiles[tile].cells.length() - 1 do
-        let ch := Integer(p.tiles[tile].cells[i])
+    for i, cell in p.tiles[tile].cells.indexed() do
+        let ch := Integer(cell)
         let cx := x + (i mod p.tileWidth) * 8
         let cy := y + (i div p.tileWidth) * 8
         drawChar(var image, cx, y: cy, p: p, ch: ch, colours: cellColours(p, ch, tile: tile))
@@ -126,8 +126,8 @@ function mapPicture(p: Project): Picture
     let back := p.chipColours[0]
     var image := newPicture(p.mapWidth * width, height: p.mapHeight * height, fill: back)
     let ownColours := p.cellColours.length() = p.map.length()
-    for i := 0 to p.map.length() - 1 do
-        let v := Integer(p.map[i])
+    for i, cell in p.map.indexed() do
+        let v := Integer(cell)
         let x := (i mod p.mapWidth) * width
         let y := (i div p.mapWidth) * height
         if p.tileSystem then
@@ -238,8 +238,8 @@ export function preview(
             let height := p.tileHeight * 21
             var image := sheet(count, columns: across, width: width, height: height, fill: back)
             for n := 0 to count - 1 do
-                for i := 0 to p.tiles[n].cells.length() - 1 do
-                    let c := Integer(p.tiles[n].cells[i])
+                for i, cell in p.tiles[n].cells.indexed() do
+                    let c := Integer(cell)
                     if c < p.sprites.length() then
                         let x := (n mod across) * width + (i mod p.tileWidth) * 24
                         let y := (n div across) * height + (i div p.tileWidth) * 21
@@ -283,8 +283,8 @@ export procedure drawSpriteTile(
     n: Integer,
     transparent: Boolean,
 )
-    for i := 0 to p.tiles[n].cells.length() - 1 do
-        let c := Integer(p.tiles[n].cells[i])
+    for i, cell in p.tiles[n].cells.indexed() do
+        let c := Integer(cell)
         if c < p.sprites.length() then
             let x := (i mod p.tileWidth) * 24
             let y := (i div p.tileWidth) * 21

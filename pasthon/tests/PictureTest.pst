@@ -208,8 +208,8 @@ test "sprites, hires or multicolour each"
     let q := spritesFromPicture(image, p, [true, true, true], hires: true, multicolour: true, palette: Vice)
     assert q.sprites.length() = p.sprites.length()
     assert preview(q, "sprites", 3) = Ok(image)
-    for i := 0 to q.sprites.length() - 1 do
-        assert q.sprites[i].data = p.sprites[i].data, "sprite {i}"
+    for i, s in q.sprites.indexed() do
+        assert s.data = p.sprites[i].data, "sprite {i}"
     let h := spritesFromPicture(image, p, [false, false, false], hires: true, multicolour: false, palette: Vice)
     for s in h.sprites do
         assert not isMulticolour(s)

@@ -226,14 +226,14 @@ export function toSeuckB(
     data[0] := 66
     for k := 0 to p.map.length() - 1 do
         data[2 + k] := Byte(p.map[mapPlace(k, sideways)])
-    for i := 0 to p.tiles.length() - 1 do
-        data[2 + TileColoursAt - MapAt + i] := p.tiles[i].colours[0]
+    for i, t in p.tiles.indexed() do
+        data[2 + TileColoursAt - MapAt + i] := t.colours[0]
         for j := 0 to TileCells - 1 do
-            data[2 + TilesAt - MapAt + i * TileCells + j] := Byte(p.tiles[i].cells[j])
+            data[2 + TilesAt - MapAt + i * TileCells + j] := Byte(t.cells[j])
     let charsAt := 2 + MapEnd - MapAt
-    for i := 0 to p.chars.length() - 1 do
+    for i, c in p.chars.indexed() do
         for j := 0 to 7 do
-            data[charsAt + 8 * i + j] := p.chars[i].data[j]
+            data[charsAt + 8 * i + j] := c.data[j]
     let endAt := charsAt + CharCount * 8
     data[endAt] := $3F
     for i := 1 to 9 do

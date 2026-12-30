@@ -240,10 +240,10 @@ function eventBlocks(p: Project, o: SourceOptions): Result[List[Block], String]
         label: null,
     )]
     var seen: Set[String] := [null]
-    for i := 0 to p.tiles.length() - 1 do
+    for i, tile in p.tiles.indexed() do
         var label := null
-        if p.tiles[i].name.length() > 0 then
-            let name := ofBytes(p.tiles[i].name)
+        if tile.name.length() > 0 then
+            let name := ofBytes(tile.name)
             label := if o.altEventLabels then name else "chtl_{name}_event"
             if not isEventLabel("{o.prefix}{label}") then
                 let cant := "which can't be the label {o.prefix}{label}"
@@ -806,8 +806,8 @@ function headOf(t: TiledMap, o: SourceOptions): Result[List[HeadLine], String]
         let classes := objectClasses(t)
         if classes.length() > 0 then
             heading(var h, "Object classes...")
-            for i := 0 to classes.length() - 1 do
-                constant(var h, "object_class_{labelPart(classes[i])}", i)
+            for i, c in classes.indexed() do
+                constant(var h, "object_class_{labelPart(c)}", i)
     return Ok(h)
 
 export function listing(t: TiledMap, o: SourceOptions): Result[SourceListing, String]
@@ -825,8 +825,8 @@ export function listing(t: TiledMap, o: SourceOptions): Result[SourceListing, St
 export function hexRows(bytes: List[Byte], mark: String): List[String]
     var rows: List[String] := []
     var row: List[String] := []
-    for i := 0 to bytes.length() - 1 do
-        row.add("{mark}{Integer(bytes[i]).toHex(digits: 2).toLowerCase()}")
+    for i, b in bytes.indexed() do
+        row.add("{mark}{Integer(b).toHex(digits: 2).toLowerCase()}")
         if row.length() = 16 or i = bytes.length() - 1 then
             rows.add(row.join(separator: ","))
             row := []
@@ -835,8 +835,8 @@ export function hexRows(bytes: List[Byte], mark: String): List[String]
 export function rowsOfFour(texts: List[String]): List[String]
     var rows: List[String] := []
     var row: List[String] := []
-    for i := 0 to texts.length() - 1 do
-        row.add(texts[i])
+    for i, text in texts.indexed() do
+        row.add(text)
         if row.length() = 4 or i = texts.length() - 1 then
             rows.add(row.join(separator: ", "))
             row := []

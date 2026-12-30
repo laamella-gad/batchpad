@@ -75,9 +75,9 @@ function small(): Project
 
 procedure checkChars(p: Project)
     assert p.chars.length() = 6
-    for i := 0 to p.chars.length() - 1 do
-        assert (for b in p.chars[i].data do Integer(b)) = CharData[i], "char {i}"
-        assert Integer(p.chars[i].material) = i, "char {i}"
+    for i, c in p.chars.indexed() do
+        assert (for b in c.data do Integer(b)) = CharData[i], "char {i}"
+        assert Integer(c.material) = i, "char {i}"
 
 procedure checkTiles(p: Project)
     assert p.tileSystem

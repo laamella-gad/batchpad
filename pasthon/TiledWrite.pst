@@ -262,8 +262,8 @@ export function toTmx(m: TiledMap): List[Byte]
     writeProperties(var w, m.properties)
     for t in m.tilesets do
         writeTileset(var w, t)
-    for i := 0 to m.layers.length() - 1 do
-        case m.layers[i] of
+    for i, layer in m.layers.indexed() do
+        case layer of
             TileLayer(t):
                 writeTileLayer(var w, t, i + 1, m)
             ObjectLayer(o):

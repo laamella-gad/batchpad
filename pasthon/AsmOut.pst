@@ -105,12 +105,12 @@ function body(var w: Writer, b: Block, o: SourceOptions): Result[Integer, String
         let org := if w.dialect = Dialect.Ca65 then ".org" else "* ="
         line(var w, "{org} {w.prefix}addr_{b.label}")
     _ := try label(var w, b.label)
-    for i := 0 to b.chunks.length() - 1 do
-        if b.chunks[i].label <> "" then
+    for i, c in b.chunks.indexed() do
+        if c.label <> "" then
             if i > 0 then
                 line(var w)
-            _ := try label(var w, b.chunks[i].label)
-        data(var w, b.chunks[i].data)
+            _ := try label(var w, c.label)
+        data(var w, c.data)
     for n in b.names do
         tileName(var w, n)
     pointers(var w, b.pointers)

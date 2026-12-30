@@ -213,8 +213,8 @@ function format(a: Ase): Result[List[Byte], String]
         var chunks: List[List[Byte]] := []
         if f = 0 then
             chunks.append(paletteChunks(a))
-            for n := 0 to a.tilesets.length() - 1 do
-                chunks.add(tilesetChunk(a.tilesets[n], n))
+            for n, t in a.tilesets.indexed() do
+                chunks.add(tilesetChunk(t, n))
             for l in a.layers do
                 chunks.add(layerChunk(l))
             if a.tags.length() > 0 then
@@ -276,8 +276,7 @@ procedure addTags(
 )
     var timed := for i := 1 to count do false
     var clash := false
-    for n := 0 to anims.length() - 1 do
-        let an := anims[n]
+    for n, an in anims.indexed() do
         let first := Integer(an.first)
         let last := Integer(an.last)
         if first = last then
@@ -369,13 +368,6 @@ function look(p: Project, ch: Integer, colours: Colours): List[Byte]
     drawChar(var image, 0, y: 0, p: p, ch: ch, colours: colours)
     return image.pixels
 
-{ Whether `all` holds `part` from `at` on. }
-function holds(all: List[Byte], at: Integer, part: List[Byte]): Boolean
-    for i := 0 to part.length() - 1 do
-        if all[at + i] <> part[i] then
-            return false
-    return true
-
 { A tilemap layer `map` over the whole map, on a tileset of 8 x 8 tiles: tile 0 empty, tile
   n + 1 char n in the colours the colouring method gives it alone; a char that shows
   otherwise somewhere (per tile colours, a cell colour, an ECM background) gets an extra tile
@@ -427,7 +419,7 @@ export function toAse(
                     colours[0] := p.cellColours[my * p.mapWidth + mx]
                 let pixels := look(p, ch, colours: colours)
                 var n := ch + 1
-                if ch >= count or not holds(tileset.pixels, n * 64, part: pixels) then
+                if ch >= count or tileset.pixels.slice(n * 64, stop: n * 64 + 64) <> pixels then
                     n := looks.get(pixels).getOr(0)
                     if n = 0 then
                         n := tileset.pixels.length() div 64

@@ -17,9 +17,8 @@ function colourValue(name: String, value: String, last: Integer): Result[Byte, S
 
 { The place of `value` in `names`. }
 function pick(name: String, value: String, names: List[String]): Result[Integer, String]
-    for i := 0 to names.length() - 1 do
-        if names[i] = value then
-            return Ok(i)
+    if names.indexOf(value) is Some(i) then
+        return Ok(i)
     return Err("{name} must be one of {names.join(separator: ", ")}, not {value}")
 
 function withFlexiGrid(p: Project, value: String): Result[Project, String]

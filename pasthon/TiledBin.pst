@@ -51,8 +51,8 @@ function tileNumbers(
         let id := gid and IdMask
         { The tileset the number is in: the last one that starts at or before it. }
         var owner := -1
-        for i := 0 to t.tilesets.length() - 1 do
-            let first := t.tilesets[i].firstGid
+        for i, ts in t.tilesets.indexed() do
+            let first := ts.firstGid
             if first <= id and (owner < 0 or first > t.tilesets[owner].firstGid) then
                 owner := i
         let isOther := owner <> index
@@ -129,8 +129,8 @@ export function objectRecords(t: TiledMap, layer: String): Result[List[Byte], St
     for o in objects do
         let what := if o.name <> "" then "object {o.name} (id {o.id})" else "object {o.id}"
         var number := NoClass
-        for i := 0 to classes.length() - 1 do
-            if classes[i] = o.class then
+        for i, c in classes.indexed() do
+            if c = o.class then
                 number := i
         writeU8(var w, Byte(number))
         writeU16(var w, try inUnits(o.x, wide, px, last: $FFFF, what: "{what}: x"))

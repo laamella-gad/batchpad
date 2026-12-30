@@ -35,12 +35,12 @@ unsafe function writeStandardOutput(data: List[Byte]): Result[Integer, String]
 { Writes `outputs`. A file that already holds the same is left alone unless `always`, so
   that build tools don't see a change. }
 export function writeOutputs(outputs: List[Output], always: Boolean): Result[Integer, String]
-    for o in outputs do
-        if o.path = "-" then
-            _ := try writeStandardOutput(o.data)
-        else if always or not path(o.path).isFile() or readWhole(o.path) <> Ok(o.data) then
-            if create(path(o.path)) is Ok(f) then
-                _ := try f.writeBytes(o.data)
+    for name, data in outputs do
+        if name = "-" then
+            _ := try writeStandardOutput(data)
+        else if always or not path(name).isFile() or readWhole(name) <> Ok(data) then
+            if create(path(name)) is Ok(f) then
+                _ := try f.writeBytes(data)
             else
-                return Err("cannot open: {o.path}")
+                return Err("cannot open: {name}")
     return Ok(0)

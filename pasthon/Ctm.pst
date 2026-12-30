@@ -529,9 +529,8 @@ export procedure leaveOutScreen(p: Project, var leftOut: List[String])
     if p.tileSystem or p.cellColours.length() <> p.map.length() then
         differ := p.cellColours.length()
     else
-        for i := 0 to p.cellColours.length() - 1 do
-            let c := p.cellColours[i]
-            let n := Integer(p.map[i])
+        for c, v in zip(p.cellColours, b: p.map) do
+            let n := Integer(v)
             let given := case p.colouring of
                 PerProject: p.colours[0]
                 PerChar: if n < p.chars.length() then p.chars[n].colours[0] else c
@@ -556,8 +555,8 @@ function problem(p: Project): Option[String]
         if p.tileWidth < 1 or p.tileHeight < 1 then
             return Some("tile size {p.tileWidth} x {p.tileHeight} is under 1 x 1")
         let cellCount := p.tileWidth * p.tileHeight
-        for i := 0 to p.tiles.length() - 1 do
-            let n := p.tiles[i].cells.length()
+        for i, t in p.tiles.indexed() do
+            let n := t.cells.length()
             if n <> cellCount then
                 return Some("tile {i} has {n} cells, not {cellCount}")
     if p.mapWidth < 0 or p.mapHeight < 0 or p.map.length() <> p.mapWidth * p.mapHeight then
@@ -707,9 +706,9 @@ function fitV1ToV4(
     p := try fitLow(p, version, DisplayMode.MulticolourText, var leftOut)
     if p.tiles.length() > 256 then
         return Err("V{version} holds 256 tiles; the project has {p.tiles.length()}")
-    for i := 0 to p.map.length() - 1 do
-        if p.map[i] > 255 then
-            return Err("V{version} holds tiles 0 to 255; map cell {i} uses tile {p.map[i]}")
+    for i, tile in p.map.indexed() do
+        if tile > 255 then
+            return Err("V{version} holds tiles 0 to 255; map cell {i} uses tile {tile}")
     p := try fitTileSize(p, version, var leftOut)
     if version = 1 then
         var materials := 0
@@ -721,8 +720,8 @@ function fitV1ToV4(
     if version = 2 and p.colouring = ColouringMethod.PerChar then
         leftOut.add("the colours of the chars (V2 has per project and per tile)")
         p.colouring := ColouringMethod.PerProject
-    for i := 0 to p.tiles.length() - 1 do
-        for c in p.tiles[i].cells do
+    for i, t in p.tiles.indexed() do
+        for c in t.cells do
             if Integer(c) >= p.chars.length() then
                 return Err("tile {i} uses char {c} but there are {p.chars.length()}")
     return Ok(p)

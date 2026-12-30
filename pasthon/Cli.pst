@@ -49,10 +49,7 @@ function load(p: Parsed): Result[AnyProject, Failure]
 { The place of the value of option `name` in `names`, its choices. }
 function choice(p: Parsed, name: String, names: List[String]): Integer
     let value := given(p, name)
-    for i := 0 to names.length() - 1 do
-        if names[i] = value then
-            return i
-    return 0
+    return names.indexOf(value).getOr(0)
 
 { ----------------------------------------------------------------------- values }
 

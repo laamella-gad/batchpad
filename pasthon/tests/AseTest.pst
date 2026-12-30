@@ -230,8 +230,7 @@ test "sprites: palette, layers, frames"
     assert r.palette[16][3] = 0
     assert r.layers = [LayerInfo(name: "sprites", kind: 0), LayerInfo(name: "overlay", kind: 0)]
     assert r.frames.length() = 6 and r.tags.length() = 0
-    for n := 0 to r.frames.length() - 1 do
-        let f := r.frames[n]
+    for n, f in r.frames.indexed() do
         assert f.duration = 100
         assert f.cels[0].layer = 0 and f.cels[0].data = spritePicture(p, n)
     { Sprite 2 has overlay: sprite 3 lies over it. }
@@ -312,8 +311,7 @@ test "tileset: tile 0 empty, then the chars in order"
         drawChar(var image, 0, y: 0, p: p, ch: ch, colours: cellColours(p, ch, tile: -1))
         assert part(t.pixels, (ch + 1) * 64, stop: (ch + 2) * 64) = image.pixels
     let cells := tiles(r.frames[0].cels[0])
-    for i := 0 to cells.length() - 1 do
-        assert cells[i] = Integer(p.map[i]) + 1
+    assert cells = (for v in p.map do Integer(v) + 1)
 
 test "a char in another colour gets its own tile"
     var p := readCtm("ctm9/hirestext_perchar_notiles.ctm")

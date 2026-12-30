@@ -69,8 +69,8 @@ function constant(
 procedure table(var w: Writer, declaration: String, rows: List[String])
     w.declarations.add("extern {declaration};")
     w.data.add("__export {declaration} = \{")
-    for i := 0 to rows.length() - 1 do
-        w.data.add("    {rows[i]}{if i < rows.length() - 1 then "," else ""}")
+    for i, row in rows.indexed() do
+        w.data.add("    {row}{if i < rows.length() - 1 then "," else ""}")
     w.data.add("};")
 
 function byteArray(var w: Writer, name: String, data: List[Byte]): Result[Integer, String]
@@ -182,16 +182,16 @@ procedure closeSection(var w: Writer)
 function emitAll(var w: Writer, blocks: List[Block], o: SourceOptions): Result[Integer, String]
     { The block the open section started with. }
     var first: Option[Integer] := None
-    for i := 0 to blocks.length() - 1 do
-        let address := addressFor(o, blocks[i].part)
+    for i, block in blocks.indexed() do
+        let address := addressFor(o, block.part)
         if first is Some(f) then
-            if address is Some(_) or not continues(blocks[f], next: blocks[i]) then
+            if address is Some(_) or not continues(blocks[f], next: block) then
                 closeSection(var w)
                 first := None
         if address is Some(a) then
             _ := try openSection(var w, blocks, i, address: a, o: o)
             first := Some(i)
-        _ := try emit(var w, blocks[i])
+        _ := try emit(var w, block)
     if first is Some(_) then
         closeSection(var w)
     return Ok(0)

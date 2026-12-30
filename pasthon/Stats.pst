@@ -46,8 +46,8 @@ function usage(p: Project): Usage
 function charLines(p: Project, source: String): List[String]
     let u := usage(p)
     var unused := 0
-    for i := 0 to p.chars.length() - 1 do
-        if u.inTiles[i] = 0 and u.inMap[i] = 0 then
+    for inTiles, inMap in zip(u.inTiles, b: u.inMap) do
+        if inTiles = 0 and inMap = 0 then
             inc(var unused)
     var text := ["Char usage{source}", "{p.chars.length()} chars, {unused} not used"]
     if p.tileSystem then
@@ -101,8 +101,8 @@ export function statsText(
         return Err("no statistics of {what} (chars, tiles)")
     let text := if what = "chars" then charLines(p, named) else tileLines(p, named)
     var data: List[Byte] := []
-    for i := 0 to text.length() - 1 do
-        data.append(text[i].toBytes())
+    for i, line in text.indexed() do
+        data.append(line.toBytes())
         { The table of tiles starts at line 5. }
         if what = "tiles" and i >= 5 and i - 5 < p.tiles.length() then
             if p.tiles[i - 5].name.length() > 0 then

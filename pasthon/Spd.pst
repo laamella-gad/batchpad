@@ -295,8 +295,8 @@ function problem(p: SpriteProject): Option[String]
         if p.tileWidth < 1 or p.tileHeight < 1 then
             return Some("tile size {p.tileWidth} x {p.tileHeight} is under 1 x 1")
         let cellCount := p.tileWidth * p.tileHeight
-        for i := 0 to p.tiles.length() - 1 do
-            let n := p.tiles[i].cells.length()
+        for i, t in p.tiles.indexed() do
+            let n := t.cells.length()
             if n <> cellCount then
                 return Some("tile {i} has {n} cells, not {cellCount}")
     return None
